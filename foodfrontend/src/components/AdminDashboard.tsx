@@ -1,15 +1,21 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Users,
-  Package,
   Heart,
   LogOut,
   Home,
   ClipboardList,
   UserPlus,
+  Building2,
+  Clock3,
+  RefreshCw,
+  AlertTriangle,
+  History,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
+import DashboardInsights from "./DashboardInsights";
+import { recordAdminAction } from "./adminDataTools";
 
 interface NGO {
   id: number;
@@ -24,21 +30,55 @@ interface NGO {
   registration_certificate: string | null;
 }
 
+interface AdminDonation {
+  id: number;
+  title: string;
+  status: string;
+  expiry_time: string;
+}
+
+interface AdminPickup {
+  id: number;
+  donation?: { title?: string };
+  status: string;
+  claimed_at: string;
+  donor_name?: string;
+  ngo_name?: string;
+}
+
+interface AuditEvent {
+  id: number;
+  actor_email: string;
+  action: string;
+  target_type: string;
+  target_label: string;
+  details: string;
+  created_at: string;
+}
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
 
   const [stats, setStats] = useState({
-    users: 0,
+    donors: 0,
+    activeNgos: 0,
     donations: 0,
-    pickups: 0,
+    availableDonations: 0,
+    deliveredDonations: 0,
+    pendingPickups: 0,
     volunteers: 0,
   });
 
   const [ngos, setNgos] = useState<NGO[]>([]);
+  const [donations, setDonations] = useState<AdminDonation[]>([]);
+  const [pickups, setPickups] = useState<AdminPickup[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditUnavailable, setAuditUnavailable] = useState(false);
   const [selectedNGO, setSelectedNGO] = useState<NGO | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("pending");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const token = localStorage.getItem("adminToken");
 
@@ -52,6 +92,7 @@ export default function AdminDashboard() {
       try {
         await fetchStats();
         await fetchNGOs();
+        await Promise.all([fetchDonations(), fetchPickups(), fetchAuditEvents()]);
       } catch (err) {
         console.error(err);
       } finally {
@@ -74,9 +115,12 @@ export default function AdminDashboard() {
       );
 
       setStats({
-        users: res.data.total_donors || 0,
+        donors: res.data.total_donors || 0,
+        activeNgos: res.data.active_ngos || 0,
         donations: res.data.total_donations || 0,
-        pickups: res.data.pending_pickups || 0,
+        availableDonations: res.data.available_donations || 0,
+        deliveredDonations: res.data.delivered_donations || 0,
+        pendingPickups: res.data.pending_pickups || 0,
         volunteers: res.data.pending_volunteers || 0,
       });
     } catch (err: any) {
@@ -101,6 +145,34 @@ export default function AdminDashboard() {
     }
   };
 
+  const fetchDonations = async () => {
+    try {
+      const res = await axios.get("https://ngofoodwebsite.onrender.com/api/admin-api/donations/", { headers: { Authorization: `Bearer ${token}` } });
+      setDonations(res.data.results || res.data || []);
+    } catch (err: any) { console.error(err.response?.data || err.message); }
+  };
+
+  const fetchPickups = async () => {
+    try {
+      const res = await axios.get("https://ngofoodwebsite.onrender.com/api/admin-api/pickups/", { headers: { Authorization: `Bearer ${token}` } });
+      setPickups(res.data.results || res.data || []);
+    } catch (err: any) { console.error(err.response?.data || err.message); }
+  };
+
+  const fetchAuditEvents = async () => {
+    try {
+      const res = await axios.get("https://ngofoodwebsite.onrender.com/api/admin-api/audit/", { headers: { Authorization: `Bearer ${token}` } });
+      setAuditEvents(res.data.results || res.data || []);
+      setAuditUnavailable(false);
+    } catch (err: any) { setAuditUnavailable(true); console.error(err.response?.data || err.message); }
+  };
+
+  const refreshDashboard = async () => {
+    setRefreshing(true);
+    await Promise.all([fetchStats(), fetchNGOs(), fetchDonations(), fetchPickups(), fetchAuditEvents()]);
+    setRefreshing(false);
+  };
+
   const approveNGO = async (id: number) => {
     try {
       await axios.post(
@@ -114,7 +186,7 @@ export default function AdminDashboard() {
       );
 
       alert("NGO Approved Successfully ");
-      fetchNGOs();
+      await Promise.all([fetchNGOs(), fetchAuditEvents()]);
     } catch (err: any) {
       console.error(err.response?.data || err.message);
       alert("Approval failed ");
@@ -134,7 +206,7 @@ export default function AdminDashboard() {
       );
 
       alert("NGO Rejected ");
-      fetchNGOs();
+      await Promise.all([fetchNGOs(), fetchAuditEvents()]);
     } catch (err: any) {
       console.error(err.response?.data || err.message);
       alert("Reject failed ");
@@ -147,6 +219,14 @@ export default function AdminDashboard() {
   };
 
   const filteredNGOs = ngos.filter((ngo) => ngo.status === filter);
+  const now = Date.now();
+  const soon = now + 24 * 60 * 60 * 1000;
+  const expiredDonations = donations.filter((donation) => donation.status === "available" && new Date(donation.expiry_time).getTime() < now);
+  const expiringDonations = donations.filter((donation) => {
+    const expiry = new Date(donation.expiry_time).getTime();
+    return donation.status === "available" && expiry >= now && expiry <= soon;
+  });
+  const stalledPickups = pickups.filter((pickup) => pickup.status === "claimed" && now - new Date(pickup.claimed_at).getTime() >= 24 * 60 * 60 * 1000);
 
   if (loading) {
     return (
@@ -228,44 +308,51 @@ export default function AdminDashboard() {
 
     {/* Main Content */}
     <main className="flex-1 p-4 sm:p-6">
-      <h1 className="mb-6 text-2xl font-bold sm:text-3xl">
-        Admin Dashboard
-      </h1>
-
-      {/* Stats Cards */}
-      <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="flex items-center gap-4 rounded-xl bg-white p-6 shadow">
-          <Users className="text-green-600" size={30} />
-          <div>
-            <h2 className="text-2xl font-bold">{stats.users}</h2>
-            <p className="text-gray-500">Total Users</p>
-          </div>
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[.16em] text-green-700">Platform operations</p>
+          <h1 className="mt-1 text-2xl font-bold text-slate-950 sm:text-3xl">Admin Dashboard</h1>
         </div>
-
-        <div className="flex items-center gap-4 rounded-xl bg-white p-6 shadow">
-          <Heart className="text-red-500" size={30} />
-          <div>
-            <h2 className="text-2xl font-bold">{stats.donations}</h2>
-            <p className="text-gray-500">Total Donations</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 rounded-xl bg-white p-6 shadow">
-          <Package className="text-blue-500" size={30} />
-          <div>
-            <h2 className="text-2xl font-bold">{stats.pickups}</h2>
-            <p className="text-gray-500">Pending Pickups</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 rounded-xl bg-white p-6 shadow">
-          <UserPlus className="text-purple-600" size={30} />
-          <div>
-            <h2 className="text-2xl font-bold">{stats.volunteers}</h2>
-            <p className="text-gray-500">Pending Volunteers</p>
-          </div>
+        <div className="flex items-center gap-3">
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm text-slate-600 shadow-sm">{new Date().toLocaleDateString(undefined, { dateStyle: "medium" })}</div>
+          <button type="button" onClick={refreshDashboard} disabled={refreshing} className="inline-flex items-center gap-2 rounded-xl bg-green-800 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-green-900 disabled:cursor-wait disabled:opacity-70"><RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />{refreshing ? "Refreshing" : "Refresh data"}</button>
         </div>
       </div>
+
+      <DashboardInsights
+        eyebrow="Operations intelligence"
+        title="FoodShare at a glance"
+        description="Monitor community participation, food donation flow, pickup demand, and organization reviews using the latest available platform totals."
+        metrics={[
+          { label: "Donors", value: stats.donors, note: "registered donor accounts", icon: Users, tone: "bg-green-100 text-green-800" },
+          { label: "Active NGOs", value: stats.activeNgos, note: "approved organizations", icon: Building2, tone: "bg-blue-100 text-blue-800" },
+          { label: "Food donations", value: stats.donations, note: "all recorded offers", icon: Heart, tone: "bg-rose-100 text-rose-700" },
+          { label: "Pending pickups", value: stats.pendingPickups, note: "awaiting coordination", icon: Clock3, tone: "bg-amber-100 text-amber-800" },
+          { label: "Volunteer requests", value: stats.volunteers, note: "awaiting review", icon: UserPlus, tone: "bg-violet-100 text-violet-800" },
+        ]}
+        reports={[
+          { label: "Donation flow", title: "Donation status overview", description: "Current available, delivered, and in-progress donation counts.", values: [
+            { label: "Available", value: stats.availableDonations, color: "#84cc16" },
+            { label: "In progress", value: Math.max(0, stats.donations - stats.availableDonations - stats.deliveredDonations), color: "#2563eb" },
+            { label: "Delivered", value: stats.deliveredDonations, color: "#16a34a" },
+          ] },
+          { label: "NGO reviews", title: "Organization review queue", description: "Registration requests grouped by review status.", values: [
+            { label: "Pending review", value: ngos.filter((ngo) => ngo.status === "pending").length, color: "#f59e0b" },
+            { label: "Approved", value: ngos.filter((ngo) => ngo.status === "approved").length, color: "#16a34a" },
+            { label: "Rejected", value: ngos.filter((ngo) => ngo.status === "rejected").length, color: "#ef4444" },
+          ] },
+        ]}
+      />
+
+      <section className="mb-7 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-sm sm:p-6" aria-labelledby="attention-heading">
+        <div className="mb-4 flex items-start justify-between gap-4"><div><p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[.15em] text-amber-800"><AlertTriangle size={15} />Operations watch</p><h2 id="attention-heading" className="mt-1 text-lg font-semibold text-slate-950">Items that may need attention</h2></div><span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-900">{expiredDonations.length + expiringDonations.length + stalledPickups.length} alerts</span></div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <Link to="/admin-donations" className="rounded-xl border border-rose-200 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md"><div className="text-sm font-semibold text-rose-800">Expired, still available</div><div className="mt-2 text-3xl font-semibold text-slate-950">{expiredDonations.length}</div><p className="mt-1 text-xs text-slate-500">Offers past their best-before time</p></Link>
+          <Link to="/admin-donations" className="rounded-xl border border-amber-200 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md"><div className="text-sm font-semibold text-amber-800">Expiring within 24 hours</div><div className="mt-2 text-3xl font-semibold text-slate-950">{expiringDonations.length}</div><p className="mt-1 text-xs text-slate-500">Available food that needs timely pickup</p></Link>
+          <Link to="/admin-pickups" className="rounded-xl border border-blue-200 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md"><div className="text-sm font-semibold text-blue-800">Potentially stalled pickups</div><div className="mt-2 text-3xl font-semibold text-slate-950">{stalledPickups.length}</div><p className="mt-1 text-xs text-slate-500">Claimed over 24 hours ago and not marked picked up</p></Link>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">These are follow-up signals based on current status and timestamps, not confirmation that a handoff failed.</p>
+      </section>
 
       {/* NGO Requests */}
       <div className="rounded-xl bg-white p-4 shadow sm:p-6">
@@ -373,6 +460,11 @@ export default function AdminDashboard() {
           </div>
         )}
       </div>
+
+      <section className="mt-7 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="audit-heading">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6"><div><p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[.15em] text-green-700"><History size={15} />Governance</p><h2 id="audit-heading" className="mt-1 text-lg font-semibold text-slate-950">Admin activity history</h2></div><span className="text-xs text-slate-500">Latest {auditEvents.length} recorded actions</span></div>
+        {auditUnavailable ? <div className="px-6 py-8 text-sm text-amber-800">Persistent audit history is unavailable. Deploy the backend update and apply its database migration to turn it on.</div> : auditEvents.length ? <div className="divide-y divide-slate-100">{auditEvents.slice(0, 8).map((event) => <div key={event.id} className="grid gap-2 px-5 py-4 text-sm sm:grid-cols-[1fr_1.3fr_auto] sm:items-center sm:px-6"><div><p className="font-semibold capitalize text-slate-800">{event.action} {event.target_type}</p><p className="text-xs text-slate-500">{event.target_label || event.details}</p></div><p className="text-xs text-slate-500">{event.actor_email}</p><time className="text-xs text-slate-400">{new Date(event.created_at).toLocaleString()}</time></div>)}</div> : <div className="px-6 py-8 text-sm text-slate-500">No admin actions have been recorded yet. NGO and volunteer decisions, and CSV exports will appear here.</div>}
+      </section>
     </main>
 
     {/* NGO Detail Modal */}

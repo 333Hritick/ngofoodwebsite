@@ -1,72 +1,33 @@
-import { Facebook, Instagram, Twitter, Mail, Phone } from "lucide-react";
+import { HeartHandshake, Mail, Phone } from "lucide-react";
 import { Link } from "react-router-dom";
 
 export default function Footer() {
   return (
-    <footer className="bg-gray-900 text-gray-300 pt-16 pb-8">
-
-      <div className="grid md:grid-cols-4 gap-10 px-6 md:px-16">
-
-        {/* Logo + About */}
+    <footer className="bg-slate-950 px-5 pb-8 pt-14 text-slate-300 sm:px-8 lg:px-12">
+      <div className="mx-auto grid max-w-7xl gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_.8fr_1fr]">
         <div>
-          <h1 className="text-2xl font-bold text-white mb-4">
-            FoodShare
-          </h1>
-          <p className="text-sm">
-            Helping reduce food waste by connecting donors with NGOs and feeding those in need.
-          </p>
+          <Link to="/" className="inline-flex items-center gap-3 text-xl font-bold tracking-tight text-white"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-green-800"><HeartHandshake size={21} /></span>FoodShare</Link>
+          <p className="mt-4 max-w-sm text-sm leading-6 text-slate-400">Connecting food donors and community organizations to help surplus food reach people.</p>
         </div>
-
-        {/* Quick Links */}
         <div>
-          <h3 className="text-white font-semibold mb-4">Quick Links</h3>
-          <ul className="space-y-2">
-            <li><Link to="/" className="hover:text-orange-400">Home</Link></li>
-            <li><Link to="/about" className="hover:text-orange-400">About</Link></li>
-            <li><Link to="/dashboard" className="hover:text-orange-400">Dashboard</Link></li>
-            <li><Link to="/contact" className="hover:text-orange-400">Contact</Link></li>
+          <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-white">Explore</h3>
+          <ul className="space-y-3 text-sm">
+            <li><a href="#how-it-works" className="hover:text-lime-300">How it works</a></li>
+            <li><a href="#who-we-serve" className="hover:text-lime-300">For communities</a></li>
+            <li><a href="#impact" className="hover:text-lime-300">Our approach</a></li>
+            <li><Link to="/volunteer-Register" className="hover:text-lime-300">Volunteer</Link></li>
           </ul>
         </div>
-
-        {/* Contact Info */}
         <div>
-          <h3 className="text-white font-semibold mb-4">Contact</h3>
-
-          <div className="flex items-center gap-2 mb-2">
-            <Mail size={16} />
-            <span>hritickumar3138@gmail.com</span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Phone size={16} />
-            <span>+91 98765 43210</span>
-          </div>
+          <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-white">Get in touch</h3>
+          <ul className="space-y-3 text-sm">
+            <li className="flex items-center gap-3"><Mail size={16} className="text-lime-300" /><a href="mailto:hritickumar3138@gmail.com" className="hover:text-lime-300">hritickumar3138@gmail.com</a></li>
+            <li className="flex items-center gap-3"><Phone size={16} className="text-lime-300" /><a href="tel:+919876543210" className="hover:text-lime-300">+91 98765 43210</a></li>
+            <li><Link to="/auth" className="inline-flex items-center gap-2 pt-2 font-semibold text-lime-300 hover:text-white">Join FoodShare <span aria-hidden="true">→</span></Link></li>
+          </ul>
         </div>
-
-        {/* Social Media */}
-        <div>
-          <h3 className="text-white font-semibold mb-4">Follow Us</h3>
-
-          <div className="flex gap-4">
-            <a href="#" className="hover:text-orange-400">
-              <Facebook />
-            </a>
-            <a href="#" className="hover:text-orange-400">
-              <Instagram />
-            </a>
-            <a href="#" className="hover:text-orange-400">
-              <Twitter />
-            </a>
-          </div>
-        </div>
-
       </div>
-
-      {/* Bottom Line */}
-      <div className="border-t border-gray-700 mt-10 pt-6 text-center text-sm text-gray-400">
-        © 2026 FoodShare. All rights reserved.
-      </div>
-
+      <div className="mx-auto mt-12 max-w-7xl border-t border-white/10 pt-6 text-xs text-slate-500">© {new Date().getFullYear()} FoodShare. Connecting good food with community care.</div>
     </footer>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import api from '../lib/api';
 import { X } from 'lucide-react';
 
@@ -8,20 +8,30 @@ interface UpdateStatusModalProps {
 }
 
 export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusModalProps) {
-  const [status, setStatus] = useState<'picked_up' | 'delivered'>('picked_up');
   const [message, setMessage] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!photo) { setPreview(null); return; }
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!photo) return;
     setSubmitting(true);
 
     try {
-      await api.post('/tracking/update', {
-        pickup_id: pickupId,
-        status,
-        message,
-      });
+      const payload = new FormData();
+      payload.append('pickup_id', String(pickupId));
+      payload.append('status', 'delivered');
+      payload.append('message', message);
+      payload.append('delivery_photo', photo);
+      await api.post('/tracking/update', payload);
 
       onClose();
     } catch (error: any) {
@@ -36,7 +46,7 @@ export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusMod
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
       <div className="bg-white rounded-lg max-w-md w-full">
         <div className="p-6 border-b flex justify-between items-center">
-          <h2 className="text-xl font-bold text-gray-900">Update Status</h2>
+          <h2 className="text-xl font-bold text-gray-900">Confirm delivery</h2>
           <button
             onClick={onClose}
             className="text-gray-500 hover:text-gray-700"
@@ -48,17 +58,9 @@ export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusMod
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Status
+                Status after verified pickup
               </label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as any)}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                required
-              >
-                <option value="picked_up">Picked Up</option>
-                <option value="delivered">Delivered</option>
-              </select>
+              <div className="rounded-lg bg-green-50 px-4 py-3 font-medium text-green-800">Delivered</div>
             </div>
 
             <div>
@@ -71,8 +73,24 @@ export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusMod
                 rows={3}
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
                 placeholder="Describe what happened..."
-                required
               />
+            </div>
+
+            <div>
+              <label htmlFor="delivery-photo" className="block text-sm font-medium text-gray-700 mb-2">Delivery photo <span className="text-rose-600">(required)</span></label>
+              <p className="mb-2 text-xs text-gray-500">Share a photo of the food handoff so the donor can confirm delivery. JPEG, PNG, WebP, or GIF; up to 5 MB.</p>
+              <input id="delivery-photo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) { setPhoto(null); return; }
+                if (file.size > 5 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+                  alert('Choose a JPEG, PNG, WebP, or GIF image up to 5 MB.');
+                  e.currentTarget.value = '';
+                  setPhoto(null);
+                  return;
+                }
+                setPhoto(file);
+              }} className="block w-full text-sm" />
+              {preview && <img src={preview} alt="Delivery proof preview" className="mt-3 h-40 w-full rounded-lg object-cover" />}
             </div>
 
             <div className="flex gap-3">
@@ -85,10 +103,10 @@ export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusMod
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !photo}
                 className="flex-1 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50"
               >
-                {submitting ? 'Updating...' : 'Update Status'}
+                {submitting ? 'Saving...' : 'Mark delivered'}
               </button>
             </div>
           </form>

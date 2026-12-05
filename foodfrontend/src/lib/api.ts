@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "https://ngofoodwebsite.onrender.com/api",
+  baseURL: import.meta.env.VITE_API_BASE_URL || "https://ngofoodwebsite.onrender.com/api",
 });
 
 // ✅ Add access token to every request

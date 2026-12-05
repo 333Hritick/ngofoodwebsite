@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { UserPlus, LogIn } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Navbar from "../components1/Navbar";
 import { useNavigate } from "react-router-dom";
@@ -207,9 +206,11 @@ export default function Auth() {
 
                 <input
                   type="tel"
-                  placeholder="Phone"
+                  placeholder={role === 'donor' ? 'Mobile number (required for pickup SMS)' : 'Phone'}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
+                  required={role === 'donor'}
+                  autoComplete="tel"
                   className="w-full px-4 py-2 border rounded-xl"
                 />
 

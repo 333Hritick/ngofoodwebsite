@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
-import { Package, Eye, TrendingUp } from 'lucide-react';
+import { Eye, TrendingUp, CheckCircle2, Clock3, PackageCheck, SearchCheck } from 'lucide-react';
 import TrackingModal from './TrackingModal';
 import UpdateStatusModal from './UpdateStatusModal';
 import OtpModal from "./OtpModal";
+import DashboardInsights from './DashboardInsights';
+import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 
 type DonationStatus = "available" | "claimed" | "picked_up" | "delivered";
 
@@ -16,6 +18,9 @@ interface FoodDonation {
   donor_name?: string;
   donor_phone?: string;
   donor_address?: string;
+  food_image?: string | null;
+  image_assessment?: FoodImageAssessment | null;
+  delivery_photo?: string | null;
 }
 
 interface Pickup {
@@ -25,6 +30,7 @@ interface Pickup {
   ngo_name: string;
   ngo_email: string;
   claimed_at: string;
+  delivery_photo?: string | null;
 }
 
 export default function NGODashboard() {
@@ -33,7 +39,6 @@ export default function NGODashboard() {
   const [availableDonations, setAvailableDonations] = useState<FoodDonation[]>([]);
   const [myPickups, setMyPickups] = useState<Pickup[]>([]);
   const [activeTab, setActiveTab] = useState<'available' | 'my-pickups'>('available');
-  const [loading, setLoading] = useState(true);
   const [selectedDonation, setSelectedDonation] = useState<number | null>(null);
   const [selectedPickup, setSelectedPickup] = useState<number | null>(null);
   const [otpDonationId, setOtpDonationId] = useState<number | null>(null);
@@ -44,7 +49,6 @@ export default function NGODashboard() {
 
   const loadData = async () => {
     await Promise.all([loadAvailableDonations(), loadMyPickups()]);
-    setLoading(false);
   };
 const loadAvailableDonations = async () => {
   try {
@@ -67,9 +71,7 @@ const loadAvailableDonations = async () => {
   try {
     await api.post("/pickups/claim/", { donation_id: donationId });
 
-    alert("Donation claimed successfully!");
-    console.log(myPickups.donation)
-
+    alert("Donation claimed. A pickup code has been sent to the donor’s mobile number.");
     // 🔥 reload data so donor info visible
     loadData();
 
@@ -96,6 +98,9 @@ const loadAvailableDonations = async () => {
   }
 };
 
+  const pickupCount = (status: DonationStatus) => myPickups.filter((pickup) => pickup.donation?.status === status).length;
+  const activePickupCount = pickupCount('claimed') + pickupCount('picked_up');
+
   return (
   <div className="min-h-screen bg-gray-50">
 
@@ -121,6 +126,30 @@ const loadAvailableDonations = async () => {
     </nav>
 
     <div className="max-w-7xl mx-auto px-4 py-6 sm:py-8">
+
+      <DashboardInsights
+        eyebrow="NGO workspace"
+        title={`Welcome${user?.profile?.organization_name ? `, ${user.profile.organization_name}` : ''}`}
+        description="Review open food offers, monitor active collections, and track each pickup through delivery."
+        metrics={[
+          { label: 'Available offers', value: availableDonations.filter((donation) => donation.status === 'available').length, note: 'ready to claim', icon: SearchCheck, tone: 'bg-lime-100 text-lime-800' },
+          { label: 'My pickups', value: myPickups.length, note: 'claimed by your NGO', icon: PackageCheck, tone: 'bg-blue-100 text-blue-800' },
+          { label: 'In progress', value: activePickupCount, note: 'claimed or collected', icon: Clock3, tone: 'bg-amber-100 text-amber-800' },
+          { label: 'Delivered', value: pickupCount('delivered'), note: 'completed handoffs', icon: CheckCircle2, tone: 'bg-emerald-100 text-emerald-800' },
+        ]}
+        reports={[
+          { label: 'Pickup status', title: 'Pickup pipeline', description: 'Your claimed pickups by current food status.', values: [
+            { label: 'Claimed', value: pickupCount('claimed'), color: '#2563eb' },
+            { label: 'Picked up', value: pickupCount('picked_up'), color: '#f59e0b' },
+            { label: 'Delivered', value: pickupCount('delivered'), color: '#16a34a' },
+          ] },
+          { label: 'Opportunity', title: 'Food offer queue', description: 'Available offers compared with your active work.', values: [
+            { label: 'Available to claim', value: availableDonations.filter((donation) => donation.status === 'available').length, color: '#84cc16' },
+            { label: 'Active pickups', value: activePickupCount, color: '#2563eb' },
+            { label: 'Delivered', value: pickupCount('delivered'), color: '#16a34a' },
+          ] },
+        ]}
+      />
 
       {/* TABS */}
       <div className="mb-6 border-b overflow-x-auto">
@@ -178,6 +207,8 @@ const loadAvailableDonations = async () => {
                 {donation.description}
               </p>
 
+              <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} />
+
               <button
                 disabled={donation.status !== "available"}
                 onClick={() => handleClaimDonation(donation.id)}
@@ -223,6 +254,8 @@ const loadAvailableDonations = async () => {
                 {pickup.donation?.description}
               </p>
 
+              <FoodImageReview imageUrl={pickup.donation?.food_image} assessment={pickup.donation?.image_assessment} />
+
               {/* DONOR INFO */}
               <div className="mt-4 space-y-1 text-sm text-gray-700">
 
@@ -262,7 +295,7 @@ const loadAvailableDonations = async () => {
                   </button>
                 )}
 
-                {pickup.donation?.status !== "delivered" && (
+                {pickup.donation?.status === "picked_up" && (
                   <button
                     onClick={() => setSelectedPickup(pickup.id)}
                     className="flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded w-full sm:w-auto"
@@ -272,6 +305,8 @@ const loadAvailableDonations = async () => {
                   </button>
                 )}
               </div>
+
+              {pickup.delivery_photo && <div className="mt-4"><p className="mb-2 text-sm font-semibold text-gray-700">Delivery confirmation photo</p><img src={pickup.delivery_photo} alt="Photo confirming food delivery" className="h-44 w-full rounded-lg object-cover" /></div>}
             </div>
           ))}
         </div>

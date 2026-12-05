@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
-import { Plus, Package, Clock, MapPin, Trash2, Eye } from 'lucide-react';
+import { Plus, Package, Clock, MapPin, Trash2, Eye, CheckCircle2, Clock3, UtensilsCrossed } from 'lucide-react';
 import TrackingModal from './TrackingModal';
+import DashboardInsights from './DashboardInsights';
+import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 
 interface FoodDonation {
   id: number;
@@ -18,6 +20,9 @@ interface FoodDonation {
   status: string;
   created_at: string;
   updated_at: string;
+  food_image?: string | null;
+  image_assessment?: FoodImageAssessment | null;
+  delivery_photo?: string | null;
 }
 
 export default function DonorDashboard() {
@@ -26,6 +31,13 @@ export default function DonorDashboard() {
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedDonation, setSelectedDonation] = useState<number | null>(null);
+  const [foodImage, setFoodImage] = useState<File | null>(null);
+  const [foodImagePreview, setFoodImagePreview] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [mobileNumber, setMobileNumber] = useState(user?.profile?.phone || '');
+  const [mobileMessage, setMobileMessage] = useState('');
+  const [savingMobile, setSavingMobile] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -38,6 +50,16 @@ export default function DonorDashboard() {
   useEffect(() => {
     loadDonations();
   }, []);
+
+  useEffect(() => {
+    if (!foodImage) {
+      setFoodImagePreview(null);
+      return;
+    }
+    const previewUrl = URL.createObjectURL(foodImage);
+    setFoodImagePreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [foodImage]);
 
   const loadDonations = async () => {
     try {
@@ -52,18 +74,19 @@ export default function DonorDashboard() {
 
   const handleSubmit = async (e: React.FormEvent) => {
   e.preventDefault();
+  setSubmitting(true);
+  setFormError('');
 
   try {
-    const payload = {
-      ...formData,
-      expiry_time: new Date(formData.expiry_time).toISOString(),//we chnage here to iso format because backend expects it in that format and we are getting it in local datetime format from the form input, so we need to convert it before sending to backend
-    };
-
-    console.log("SENDING:", payload); // debug
-
-    const response = await api.post('/donations/', payload);
-
-console.log("POST RESPONSE:", response.data);
+    const payload = new FormData();
+    payload.append('title', formData.title);
+    payload.append('description', formData.description);
+    payload.append('quantity', formData.quantity);
+    payload.append('food_type', formData.food_type);
+    payload.append('expiry_time', new Date(formData.expiry_time).toISOString());
+    payload.append('pickup_address', formData.pickup_address);
+    if (foodImage) payload.append('food_image', foodImage);
+    await api.post('/donations/', payload);
     setFormData({
       title: '',
       description: '',
@@ -72,11 +95,17 @@ console.log("POST RESPONSE:", response.data);
       expiry_time: '',
       pickup_address: '',
     });
-
+    setFoodImage(null);
     setShowForm(false);
-    loadDonations();
+    await loadDonations();
   } catch (error: any) {
-    console.log("BACKEND ERROR:", error.response?.data);
+    const apiError = error.response?.data;
+    const firstFieldError = apiError && typeof apiError === 'object'
+      ? Object.values(apiError).flat().find((value) => typeof value === 'string')
+      : null;
+    setFormError(typeof firstFieldError === 'string' ? firstFieldError : 'Could not post this donation. Please review the details and try again.');
+  } finally {
+    setSubmitting(false);
   }
 };
   const handleDelete = async (id: number) => {
@@ -88,6 +117,20 @@ console.log("POST RESPONSE:", response.data);
         console.error('Failed to delete donation:', error);
         alert(error.response?.data?.error || 'Failed to delete donation');
       }
+    }
+  };
+
+  const saveMobileNumber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingMobile(true);
+    setMobileMessage('');
+    try {
+      await api.patch('/profile', { phone: mobileNumber });
+      setMobileMessage('Mobile number saved. Pickup codes will be sent here by SMS.');
+    } catch (error: any) {
+      setMobileMessage(error.response?.data?.phone?.[0] || 'Could not save the mobile number.');
+    } finally {
+      setSavingMobile(false);
     }
   };
 
@@ -105,6 +148,16 @@ console.log("POST RESPONSE:", response.data);
         return 'bg-gray-100 text-gray-800';
     }
   };
+
+  const statusCount = (status: string) => donations.filter((donation) => donation.status === status).length;
+  const inProgressCount = statusCount('claimed') + statusCount('picked_up');
+  const foodTypeNames: Record<string, string> = {
+    cooked: 'Cooked food', packaged: 'Packaged food', fresh_produce: 'Fresh produce', baked: 'Baked goods', other: 'Other',
+  };
+  const foodTypeColors: Record<string, string> = {
+    cooked: '#16a34a', packaged: '#2563eb', fresh_produce: '#84cc16', baked: '#f59e0b', other: '#8b5cf6',
+  };
+  const foodTypes = [...new Set(donations.map((donation) => donation.food_type || 'other'))];
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -124,6 +177,35 @@ console.log("POST RESPONSE:", response.data);
       </nav>
 
       <div className="max-w-7xl mx-auto px-4 py-8">
+        <DashboardInsights
+          eyebrow="Donor workspace"
+          title={`Welcome back${user?.profile?.full_name ? `, ${user.profile.full_name}` : ''}`}
+          description="See how your food offers are moving from available to delivered, and keep the next pickup on track."
+          metrics={[
+            { label: 'Total offers', value: donations.length, note: 'all your food offers', icon: UtensilsCrossed, tone: 'bg-green-100 text-green-800' },
+            { label: 'Available', value: statusCount('available'), note: 'ready to be claimed', icon: Package, tone: 'bg-lime-100 text-lime-800' },
+            { label: 'In progress', value: inProgressCount, note: 'claimed or picked up', icon: Clock3, tone: 'bg-blue-100 text-blue-800' },
+            { label: 'Delivered', value: statusCount('delivered'), note: 'completed handoffs', icon: CheckCircle2, tone: 'bg-emerald-100 text-emerald-800' },
+          ]}
+          reports={[
+            { label: 'Status', title: 'Donation pipeline', description: 'Your offers by current status.', values: [
+              { label: 'Available', value: statusCount('available'), color: '#65a30d' },
+              { label: 'Claimed', value: statusCount('claimed'), color: '#2563eb' },
+              { label: 'Picked up', value: statusCount('picked_up'), color: '#f59e0b' },
+              { label: 'Delivered', value: statusCount('delivered'), color: '#16a34a' },
+            ] },
+            { label: 'Food type', title: 'Offers by food type', description: 'See the kinds of food you have shared.', values: foodTypes.map((type) => ({
+              label: foodTypeNames[type] ?? type,
+              value: donations.filter((donation) => (donation.food_type || 'other') === type).length,
+              color: foodTypeColors[type] ?? '#64748b',
+            })) },
+          ]}
+        />
+        <form onSubmit={saveMobileNumber} className="mb-6 flex flex-col gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-end">
+          <div className="flex-1"><label htmlFor="donor-mobile" className="block text-sm font-semibold text-slate-800">Mobile for pickup SMS</label><p className="mb-2 text-xs text-slate-600">The NGO must verify a code sent to this number before pickup status can change.</p><input id="donor-mobile" type="tel" autoComplete="tel" required value={mobileNumber} onChange={(e) => setMobileNumber(e.target.value)} placeholder="e.g. +91 98765 43210" className="w-full rounded-lg border border-slate-300 px-3 py-2" /></div>
+          <button type="submit" disabled={savingMobile || !mobileNumber.trim()} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60">{savingMobile ? 'Saving…' : 'Save mobile'}</button>
+          {mobileMessage && <p role="status" className="text-sm text-slate-700 sm:max-w-xs">{mobileMessage}</p>}
+        </form>
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-900">My Donations</h2>
           <button
@@ -227,11 +309,28 @@ console.log("POST RESPONSE:", response.data);
                 />
               </div>
 
+              <div className="rounded-xl border border-dashed border-green-300 bg-green-50/60 p-4">
+                <label htmlFor="food-image" className="block text-sm font-semibold text-slate-800">Food photo <span className="font-normal text-slate-500">(optional)</span></label>
+                <p className="mt-1 text-xs leading-5 text-slate-500">Add a clear photo. After you post, it is sent to AI for a visible-condition review, and the notes are attached to the offer. JPEG, PNG, WebP, or GIF; up to 5 MB.</p>
+                <input id="food-image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) { setFoodImage(null); return; }
+                  if (file.size > 5 * 1024 * 1024) { setFormError('Choose an image that is 5 MB or smaller.'); e.currentTarget.value = ''; return; }
+                  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) { setFormError('Choose a JPEG, PNG, WebP, or GIF image.'); e.currentTarget.value = ''; return; }
+                  setFormError('');
+                  setFoodImage(file);
+                }} className="mt-3 block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-green-800 file:px-4 file:py-2 file:font-semibold file:text-white hover:file:bg-green-900" />
+                {foodImagePreview && <div className="mt-4 flex flex-wrap items-start gap-4"><img src={foodImagePreview} alt="Preview of selected donated food" className="h-36 w-36 rounded-xl object-cover" /><button type="button" onClick={() => setFoodImage(null)} className="text-sm font-semibold text-rose-700 hover:text-rose-900">Remove photo</button></div>}
+              </div>
+
+              {formError && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{formError}</p>}
+
               <button
                 type="submit"
-                className="w-full bg-green-600 text-white py-3 rounded-lg font-medium hover:bg-green-700 transition-colors"
+                disabled={submitting}
+                className="w-full bg-green-600 text-white py-3 rounded-lg font-medium hover:bg-green-700 disabled:cursor-wait disabled:opacity-70 transition-colors"
               >
-                Post Donation
+                {submitting ? (foodImage ? 'Posting & reviewing photo…' : 'Posting donation…') : 'Post Donation'}
               </button>
             </form>
           </div>
@@ -260,6 +359,10 @@ console.log("POST RESPONSE:", response.data);
                   </div>
 
                   <p className="text-gray-600 text-sm mb-4 line-clamp-2">{donation.description}</p>
+
+                  <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} />
+
+                  {donation.delivery_photo && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 p-3"><p className="mb-2 text-sm font-semibold text-green-900">Your donation was delivered</p><img src={donation.delivery_photo} alt={`Delivery confirmation for ${donation.title}`} className="h-44 w-full rounded-lg object-cover" /><p className="mt-2 text-xs text-green-800">Photo shared by the NGO as delivery confirmation.</p></div>}
 
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2 text-gray-600">

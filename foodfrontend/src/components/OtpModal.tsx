@@ -22,7 +22,7 @@ export default function OtpModal({
         otp: otp,
       });
 
-      alert("Donation claimed successfully ✅");
+      alert("Pickup verified. The status is now Picked Up, and the donor was verified by SMS.");
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -35,11 +35,15 @@ export default function OtpModal({
   return (
     <div className="fixed inset-0 bg-black/40 flex justify-center items-center">
       <div className="bg-white p-6 rounded-xl w-80">
-        <h2 className="text-lg font-semibold mb-3">Enter OTP</h2>
+        <h2 className="text-lg font-semibold mb-2">Verify donor pickup code</h2>
+        <p className="mb-3 text-sm text-gray-600">Enter the six-digit code sent to the donor’s mobile. This verification unlocks the delivery status update.</p>
 
         <input
           value={otp}
-          onChange={(e) => setOtp(e.target.value)}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
           placeholder="Enter 6 digit OTP"
           className="border w-full px-3 py-2 rounded mb-4"
         />
@@ -47,6 +51,7 @@ export default function OtpModal({
         <div className="flex gap-2">
           <button
             onClick={verifyOtp}
+            disabled={loading || otp.length !== 6}
             className="bg-green-600 text-white px-4 py-2 rounded w-full"
           >
             {loading ? "Verifying..." : "Verify OTP"}

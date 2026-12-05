@@ -1,87 +1,24 @@
-import { useEffect, useState } from "react";
-import { Utensils, Users, HeartHandshake, MapPin } from "lucide-react";
+import { Clock3, MapPinned, PackageCheck, Route } from "lucide-react";
+import { motion } from "framer-motion";
+import { revealContainer, revealItem } from "./Reveal";
+
+const features = [
+  { icon: MapPinned, title: "Clear food details", text: "Share the quantity, type, pickup address, and best-before time with the people coordinating collection." },
+  { icon: Clock3, title: "Timely coordination", text: "Food offers include pickup timing, helping organizations focus on what is available now." },
+  { icon: Route, title: "Pickup progress", text: "Keep donors and organizations informed as a pickup moves from claimed to collected and delivered." },
+  { icon: PackageCheck, title: "Role-based workspace", text: "Donors manage their offers, NGOs browse and claim food, and admins oversee platform activity." },
+];
 
 export default function Stats() {
-  const statsData = [
-    {
-      icon: <Utensils size={32} />,
-      label: "Meals Donated",
-      target: 5000,
-    },
-    {
-      icon: <Users size={32} />,
-      label: "Active NGOs",
-      target: 120,
-    },
-    {
-      icon: <HeartHandshake size={32} />,
-      label: "Donors",
-      target: 2000,
-    },
-    {
-      icon: <MapPin size={32} />,
-      label: "Cities Covered",
-      target: 25,
-    },
-  ];
-
-  const [counts, setCounts] = useState(statsData.map(() => 0));
-
-  useEffect(() => {
-    const intervals = statsData.map((stat, index) => {
-      let i = 0;
-
-      return setInterval(() => {
-        i += Math.ceil(stat.target / 50);
-
-        setCounts((prev) => {
-          const newCounts = [...prev];
-          newCounts[index] = i >= stat.target ? stat.target : i;
-          return newCounts;
-        });
-
-        if (i >= stat.target) clearInterval(intervals[index]);
-      }, 40);
-    });
-
-    return () => intervals.forEach(clearInterval);
-  }, []);
-
   return (
-    <section className="py-20 bg-gradient-to-r from-green-600 to-green-500 text-white text-center">
-
-      {/* Heading */}
-      <h2 className="text-4xl font-bold mb-4">
-        Our Impact
-      </h2>
-      <p className="mb-12 text-green-100">
-        Together we are making a difference
-      </p>
-
-      {/* Stats Grid */}
-      <div className="grid md:grid-cols-4 gap-8 px-6 md:px-16">
-        {statsData.map((stat, i) => (
-          <div
-            key={i}
-            className="bg-white/10 backdrop-blur-md p-8 rounded-2xl shadow-lg hover:scale-105 transition"
-          >
-            
-            {/* Icon */}
-            <div className="flex justify-center mb-4 text-white">
-              {stat.icon}
-            </div>
-
-            {/* Count */}
-            <h3 className="text-3xl font-bold">
-              {counts[i]}+
-            </h3>
-
-            {/* Label */}
-            <p className="text-green-100 mt-2">
-              {stat.label}
-            </p>
-          </div>
-        ))}
+    <section id="impact" className="scroll-mt-24 bg-green-950 px-5 py-20 text-white sm:px-8 lg:px-12 lg:py-28">
+      <div className="mx-auto max-w-7xl">
+        <motion.div variants={revealContainer} initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.2 }} className="grid gap-10 lg:grid-cols-[.8fr_1.2fr]">
+          <motion.div variants={revealItem}><p className="mb-3 text-sm font-bold uppercase tracking-[.18em] text-lime-300">Designed for the handoff</p><h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">Make each food offer easier to act on.</h2><p className="mt-5 max-w-lg leading-8 text-green-100/80">Useful details and shared status updates help people coordinate the next step with more confidence.</p></motion.div>
+          <motion.div variants={revealContainer} className="grid gap-3 sm:grid-cols-2">
+            {features.map(({ icon: Icon, title, text }) => <motion.article variants={revealItem} whileHover={{ y: -5, backgroundColor: "rgba(255,255,255,0.1)" }} key={title} className="rounded-2xl border border-white/10 bg-white/[.06] p-6"><Icon size={22} className="text-lime-300" /><h3 className="mt-5 font-semibold">{title}</h3><p className="mt-2 text-sm leading-6 text-green-100/75">{text}</p></motion.article>)}
+          </motion.div>
+        </motion.div>
       </div>
     </section>
   );

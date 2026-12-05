@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
 import { useAuth } from "./contexts/AuthContext";
 
 import Auth from "./components/Auth";
@@ -15,7 +16,6 @@ import Hero from "./components1/Hero";
 import HowItWorks from "./components1/HowItWorks";
 import Ngo from "./components1/Ngo";
 import Stats from "./components1/Stats";
-import Testimonials from "./components1/Testonomial";
 import CTA from "./components1/CTA";
 import Contact from "./components1/Contact";
 import Footer from "./components1/Footer";
@@ -37,6 +37,7 @@ function App() {
 
   return (
     <BrowserRouter>
+      <MotionConfig reducedMotion="user">
       <Routes>
         {/* Landing Page */}
         <Route
@@ -48,7 +49,6 @@ function App() {
               <HowItWorks />
               <Ngo />
               <Stats />
-              <Testimonials />
               <CTA />
               <Contact />
               <Footer />
@@ -147,6 +147,7 @@ function App() {
         {/* Invalid Route */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </MotionConfig>
     </BrowserRouter>
   );
 }
