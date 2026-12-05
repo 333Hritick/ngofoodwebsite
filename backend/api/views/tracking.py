@@ -6,6 +6,7 @@ from django.db import transaction
 from api.models import TrackingUpdate, Pickup, FoodDonation
 from api.serializers import TrackingUpdateSerializer
 from api.permissions import IsNGO
+from rest_framework.parsers import MultiPartParser, FormParser
 
 
 class TrackingUpdateView(APIView):
@@ -55,6 +56,7 @@ class TrackingUpdateView(APIView):
 class UpdateStatusView(APIView):
     """Update pickup status"""
     permission_classes = [IsNGO]
+    parser_classes = [MultiPartParser, FormParser]
     
     @transaction.atomic
     def post(self, request):
@@ -98,20 +100,53 @@ class UpdateStatusView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
+        # The pickup OTP is the sole way to enter the picked-up state.
+        if not pickup.donation.otp_verified:
+            return Response(
+                {'error': 'Verify the donor SMS code before changing pickup status.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
         # Validate status progression
         current_status = pickup.donation.status
-        if current_status == 'available':
-            return Response(
-                {'error': 'Donation must be claimed before updating status'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        elif current_status == 'delivered':
+        if current_status == 'delivered':
             return Response(
                 {'error': 'Cannot update status of delivered donation'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        if current_status != 'picked_up' or new_status != 'delivered':
+            return Response(
+                {'error': 'After OTP verification, the only allowed status change is picked up to delivered.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        delivery_photo = request.FILES.get('delivery_photo')
+        if not delivery_photo:
+            return Response(
+                {'error': 'Upload a delivery photo before marking this donation delivered.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        allowed_types = {'image/jpeg', 'image/png', 'image/webp', 'image/gif'}
+        if delivery_photo.size > 5 * 1024 * 1024 or getattr(delivery_photo, 'content_type', '') not in allowed_types:
+            return Response(
+                {'error': 'Choose a JPEG, PNG, WebP, or GIF delivery photo up to 5 MB.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        image_signature = delivery_photo.read(12)
+        delivery_photo.seek(0)
+        content_type = delivery_photo.content_type
+        valid_signature = (
+            (content_type == 'image/jpeg' and image_signature.startswith(b'\xff\xd8\xff'))
+            or (content_type == 'image/png' and image_signature.startswith(b'\x89PNG\r\n\x1a\n'))
+            or (content_type == 'image/gif' and image_signature[:6] in (b'GIF87a', b'GIF89a'))
+            or (content_type == 'image/webp' and image_signature[:4] == b'RIFF' and image_signature[8:12] == b'WEBP')
+        )
+        if not valid_signature:
+            return Response({'error': 'The delivery photo is not a valid supported image.'}, status=status.HTTP_400_BAD_REQUEST)
         
         # Update donation status
+        pickup.delivery_photo = delivery_photo
+        pickup.save(update_fields=['delivery_photo'])
         pickup.donation.status = new_status
         pickup.donation.save()
         

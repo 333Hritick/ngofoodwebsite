@@ -8,10 +8,18 @@ class PickupSerializer(serializers.ModelSerializer):
     donor_name = serializers.SerializerMethodField()
     status = serializers.CharField(source='donation.status', read_only=True)
     ngo_name = serializers.SerializerMethodField()
+    delivery_photo = serializers.SerializerMethodField()
 
     class Meta:
         model = Pickup
-        fields = ['id', 'donation', 'donor_name','ngo_name', 'status', 'claimed_at']
+        fields = ['id', 'donation', 'donor_name','ngo_name', 'status', 'claimed_at', 'delivery_photo']
+
+    def get_delivery_photo(self, obj):
+        if not obj.delivery_photo:
+            return None
+        request = self.context.get('request')
+        url = obj.delivery_photo.url
+        return request.build_absolute_uri(url) if request else url
 
     def get_donation(self, obj):
         return FoodDonationSerializer(

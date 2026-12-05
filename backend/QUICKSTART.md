@@ -2,6 +2,21 @@
 
 ## Running the Backend
 
+### Pickup SMS configuration
+
+Pickup verification codes are sent to the donor's saved mobile number. Configure these environment variables on the backend before enabling NGO claims:
+
+```text
+TWILIO_ACCOUNT_SID=your_account_sid
+TWILIO_AUTH_TOKEN=your_auth_token
+TWILIO_FROM_NUMBER=+1XXXXXXXXXX
+SMS_DEFAULT_COUNTRY_CODE=+91
+```
+
+`SMS_DEFAULT_COUNTRY_CODE` is used only when a donor saves a local number without a country prefix. Use an SMS-enabled Twilio sender, and keep the credentials in the deployment environment rather than source control. After deploying, apply the database migration with `python manage.py migrate` to add delivery-photo storage.
+
+For local development, copy `backend/.env.example` to `backend/.env` and fill in the Twilio values. Copy `foodfrontend/.env.example` to `foodfrontend/.env.local` to point the frontend at the local Django server. Vite reads the API URL when it starts, so restart the frontend after changing it. Production must have the Twilio variables configured in the backend host's environment and the frontend must be rebuilt with its intended `VITE_API_BASE_URL`.
+
 1. **Activate virtual environment**
 ```bash
 cd backend
@@ -94,20 +109,23 @@ Content-Type: application/json
 }
 ```
 
-### 7. Update Status (as NGO)
+### 7. Verify Pickup Code (as NGO)
 ```bash
-POST https://ngofoodwebsite.onrender.com/api/tracking/update
+POST https://ngofoodwebsite.onrender.com/api/pickups/verify-otp/
 Authorization: Bearer YOUR_NGO_ACCESS_TOKEN
 Content-Type: application/json
 
 {
-  "pickup_id": 1,
-  "status": "picked_up",
-  "message": "Food collected from donor"
+  "donation_id": 1,
+  "otp": "123456"
 }
 ```
 
-### 8. Track Donation
+### 8. Mark Delivered with a Photo (as NGO)
+
+Submit `multipart/form-data` to `/api/tracking/update` with `pickup_id`, `status=delivered`, and a `delivery_photo` image. OTP verification must happen first. The donor can view the photo on their donation card.
+
+### 9. Track Donation
 ```bash
 GET https://ngofoodwebsite.onrender.com/api/tracking/1
 Authorization: Bearer YOUR_ACCESS_TOKEN

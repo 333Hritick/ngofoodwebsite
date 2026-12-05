@@ -13,9 +13,11 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from pathlib import Path
 from datetime import timedelta
 import os
+import socket   # ✅ correct
 from dotenv import load_dotenv
 from pathlib import Path
 import dj_database_url
+import psycopg2
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -101,14 +103,26 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+_orig_getaddrinfo = socket.getaddrinfo
+
+# Override to force IPv4
+def _getaddrinfo_ipv4(host, port, family=0, type=0, proto=0, flags=0):
+    return _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+
+# Monkey‑patch
+socket.getaddrinfo = _getaddrinfo_ipv4
 
 DATABASES = {
+
     "default": dj_database_url.parse(
         os.environ.get("DATABASE_URL"),
         conn_max_age=600,
-        ssl_require=True   # Supabase requires SSL
+        ssl_require=True
     )
 }
+
+# Force psycopg2 to prefer IPv4
+psycopg2.extensions.set_wait_callback(None)
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators

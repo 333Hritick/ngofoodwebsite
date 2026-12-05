@@ -68,6 +68,8 @@ class FoodDonation(models.Model):
     food_type = models.CharField(max_length=20, choices=FOOD_TYPE_CHOICES, default='cooked')
     expiry_time = models.DateTimeField()
     pickup_address = models.TextField()
+    food_image = models.FileField(upload_to="food_images/", blank=True, null=True)
+    image_assessment = models.JSONField(blank=True, null=True)
 
     otp_code = models.CharField(max_length=6, blank=True, null=True)
     otp_verified = models.BooleanField(default=False)
@@ -90,6 +92,7 @@ class FoodDonation(models.Model):
 class Pickup(models.Model):
     donation = models.OneToOneField(FoodDonation, on_delete=models.CASCADE, related_name='pickup')
     ngo = models.ForeignKey(User, on_delete=models.CASCADE, related_name='pickups')
+    delivery_photo = models.FileField(upload_to='delivery_photos/', blank=True, null=True)
     claimed_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -157,3 +160,26 @@ class VolunteerProfile(models.Model):
     city = models.CharField(max_length=100, blank=True)
     id_proof = models.FileField(upload_to='volunteer_ids/', blank=True, null=True)
     availability = models.CharField(max_length=100, blank=True)
+
+
+class AdminAuditLog(models.Model):
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="admin_audit_events",
+    )
+    actor_email = models.EmailField(blank=True)
+    action = models.CharField(max_length=80)
+    target_type = models.CharField(max_length=80)
+    target_id = models.CharField(max_length=80, blank=True)
+    target_label = models.CharField(max_length=255, blank=True)
+    details = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.actor_email or 'Admin'} {self.action} {self.target_type}"

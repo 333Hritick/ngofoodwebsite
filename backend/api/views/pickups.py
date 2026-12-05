@@ -8,13 +8,11 @@ from api.models import Pickup, FoodDonation, TrackingUpdate
 from api.serializers import PickupSerializer
 from api.permissions import IsNGO
 
-import random
-import resend
-import os
+import secrets
+import logging
+from api.services.sms import send_pickup_otp, SMSConfigurationError, SMSDeliveryError
 
-# ✅ Resend API Key
-resend.api_key = os.getenv("RESEND_API_KEY")
-
+logger = logging.getLogger(__name__)
 
 # =========================
 # VIEW PICKUPS
@@ -88,10 +86,27 @@ class ClaimDonationView(APIView):
                 status=400
             )
 
-        # ✅ Generate OTP
-        otp = str(random.randint(100000, 999999))
+        donor_profile = getattr(donation.donor, 'profile', None)
+        donor_phone = donor_profile.phone if donor_profile else None
+        otp = f'{secrets.randbelow(900000) + 100000}'
+
+        # Send the code to the donor's mobile before changing the donation state.
+        try:
+            send_pickup_otp(donor_phone, otp, donation.title)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=400)
+        except SMSConfigurationError as exc:
+            logger.error('Pickup SMS configuration is incomplete')
+            return Response({'error': str(exc)}, status=503)
+        except SMSDeliveryError as exc:
+            logger.warning('Pickup OTP was rejected by the SMS provider: %s', str(exc))
+            return Response({'error': str(exc)}, status=503)
+        except Exception:
+            logger.exception('Pickup OTP SMS delivery failed')
+            return Response({'error': 'Could not send the pickup code. Please try again.'}, status=503)
 
         donation.otp_code = otp
+        donation.otp_verified = False
         donation.status = "claimed"
         donation.save()
 
@@ -100,26 +115,6 @@ class ClaimDonationView(APIView):
             donation=donation,
             ngo=request.user
         )
-
-        # ✅ Send OTP Email using Resend
-        try:
-            print("===== RESEND EMAIL START =====")
-            print("RESEND API KEY:", os.getenv("RESEND_API_KEY"))
-            print("DONOR EMAIL:", donation.donor.email)
-
-            r = resend.Emails.send({
-                "from": "onboarding@resend.dev",
-                "to": "hritickkumar3138@gmail.com",#[donation.donor.email]
-                "subject": "FoodShare Pickup OTP",
-                "text":f"Your OTP for pickup is: {otp}"
-            })
-
-            print("EMAIL SENT:", r)
-
-        except Exception as e:
-            print("EMAIL ERROR:", repr(e))
-
-        print("===== RESEND EMAIL END =====")
 
         # ✅ Tracking
         ngo_profile = getattr(request.user, "profile", None)

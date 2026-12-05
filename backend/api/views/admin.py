@@ -4,8 +4,9 @@ from rest_framework.permissions import AllowAny
 from django.contrib.auth import authenticate
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from api.models import User, FoodDonation, Pickup, VolunteerProfile
-from api.serializers import UserSerializer, FoodDonationSerializer
+from api.models import User, FoodDonation, Pickup, VolunteerProfile, AdminAuditLog
+from api.serializers import FoodDonationSerializer
+from api.serializers.user_serializers import AdminUserSerializer
 from api.permissions import IsAdmin
 from api.serializers.pickup_serializers import PickupSerializer
 from rest_framework.decorators import api_view, permission_classes
@@ -64,12 +65,12 @@ class AdminUsersView(APIView):
 
         role = request.query_params.get("role")
 
-        users = User.objects.all().select_related("profile")
+        users = User.objects.all().select_related("profile").order_by("-date_joined")
 
         if role:
             users = users.filter(role=role)
 
-        serializer = UserSerializer(users, many=True)
+        serializer = AdminUserSerializer(users, many=True)
 
         return Response(serializer.data)
 
@@ -154,6 +155,51 @@ class AdminPickupsView(APIView):
         serializer = PickupSerializer(pickups, many=True)
 
         return Response(serializer.data)        
+
+
+class AdminAuditLogView(APIView):
+    permission_classes = [IsAdmin]
+
+    def get(self, request):
+        events = AdminAuditLog.objects.select_related("actor").all()[:100]
+        data = [
+            {
+                "id": event.id,
+                "actor_email": event.actor_email or (event.actor.email if event.actor else "Unknown admin"),
+                "action": event.action,
+                "target_type": event.target_type,
+                "target_id": event.target_id,
+                "target_label": event.target_label,
+                "details": event.details,
+                "created_at": event.created_at,
+            }
+            for event in events
+        ]
+        return Response(data)
+
+    def post(self, request):
+        action = str(request.data.get("action", "")).strip()[:80]
+        target_type = str(request.data.get("target_type", "")).strip()[:80]
+        target_id = str(request.data.get("target_id", "")).strip()[:80]
+        target_label = str(request.data.get("target_label", "")).strip()[:255]
+        details = str(request.data.get("details", "")).strip()[:2000]
+
+        if not action or not target_type:
+            return Response(
+                {"error": "Action and target type are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        event = AdminAuditLog.objects.create(
+            actor=request.user,
+            actor_email=request.user.email,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            target_label=target_label,
+            details=details,
+        )
+        return Response({"id": event.id, "created_at": event.created_at}, status=status.HTTP_201_CREATED)
     
 
 @api_view(['GET'])
@@ -212,6 +258,16 @@ def approve_ngo(request, ngo_id):
     ngo.is_verified = True
     ngo.save()
 
+    AdminAuditLog.objects.create(
+        actor=request.user,
+        actor_email=request.user.email,
+        action="approved",
+        target_type="NGO",
+        target_id=str(ngo.id),
+        target_label=ngo.organization_name,
+        details="NGO registration approved",
+    )
+
     return Response({"message": "Approved"})
 
 
@@ -229,12 +285,22 @@ def reject_ngo(request, ngo_id):
     ngo.is_verified = False
     ngo.save()
 
+    AdminAuditLog.objects.create(
+        actor=request.user,
+        actor_email=request.user.email,
+        action="rejected",
+        target_type="NGO",
+        target_id=str(ngo.id),
+        target_label=ngo.organization_name,
+        details="NGO registration rejected",
+    )
+
     return Response({"message": "NGO Rejected"})
 
 
 
 class AdminVolunteerRequests(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAdmin]
 
     def get(self, request):
         volunteers = VolunteerProfile.objects.filter(is_volunteer=True)
@@ -277,7 +343,7 @@ class ApproveVolunteerView(APIView):
 
 
 class UpdateVolunteerStatus(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAdmin]
 
     def patch(self, request, id):
         try:
@@ -293,6 +359,16 @@ class UpdateVolunteerStatus(APIView):
 
             volunteer.volunteer_status = new_status
             volunteer.save()
+
+            AdminAuditLog.objects.create(
+                actor=request.user,
+                actor_email=request.user.email,
+                action=new_status,
+                target_type="Volunteer",
+                target_id=str(volunteer.id),
+                target_label=volunteer.name or volunteer.email,
+                details=f"Volunteer request marked {new_status}",
+            )
 
             return Response(
                 {

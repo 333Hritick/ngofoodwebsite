@@ -2,6 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from api.models import User, Profile, NGOProfile
 from api.services.ai_ngo_verifier import verify_ngo_ai
+from api.services.sms import normalize_phone
 
 
 
@@ -22,20 +23,61 @@ class ProfileSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
+    def validate_phone(self, value):
+        if not value:
+            return value
+        try:
+            return normalize_phone(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
 
 # ==============================
 # User Serializer
 # ==============================
 class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
+    profile = ProfileSerializer(read_only=True)
 
     class Meta:
         model = User
-        fields = ["id", "email", "role", "full_name"]
+        fields = ["id", "email", "role", "full_name", "profile"]
 
     def get_full_name(self, obj):
         profile = getattr(obj, "profile", None)
         return profile.full_name if profile else obj.email
+
+
+class AdminUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+    phone = serializers.SerializerMethodField()
+    organization_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "role",
+            "full_name",
+            "phone",
+            "organization_name",
+            "is_active",
+            "date_joined",
+            "last_login",
+        ]
+
+    def get_full_name(self, obj):
+        profile = getattr(obj, "profile", None)
+        return (profile.full_name if profile and profile.full_name else "")
+
+    def get_phone(self, obj):
+        profile = getattr(obj, "profile", None)
+        return profile.phone if profile else ""
+
+    def get_organization_name(self, obj):
+        profile = getattr(obj, "profile", None)
+        return profile.organization_name if profile else ""
 
 # ==============================
 # Register Serializer
@@ -76,6 +118,10 @@ class RegisterSerializer(serializers.Serializer):
         if attrs.get('role') == 'ngo' and not attrs.get('organization_name'):
             raise serializers.ValidationError({
                 'organization_name': 'Organization name is required for NGO accounts.'
+            })
+        if attrs.get('role') == 'donor' and not attrs.get('phone', '').strip():
+            raise serializers.ValidationError({
+                'phone': 'A mobile number is required so pickup verification codes can be sent by SMS.'
             })
         return attrs
 

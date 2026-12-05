@@ -8,6 +8,7 @@ from django.db.models import Q
 from api.models import FoodDonation
 from api.serializers import FoodDonationSerializer
 from api.permissions import IsDonor, IsOwnerOrReadOnly
+from api.services.food_image_assessment import assess_food_image
 
 
 class FoodDonationViewSet(viewsets.ModelViewSet):
@@ -54,7 +55,10 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
 
     # ✅ Auto assign donor
     def perform_create(self, serializer):
-        serializer.save(donor=self.request.user)
+        donation = serializer.save(donor=self.request.user)
+        if donation.food_image:
+            donation.image_assessment = assess_food_image(donation.food_image)
+            donation.save(update_fields=["image_assessment", "updated_at"])
 
     # ✅ Prevent delete after claim
     def destroy(self, request, *args, **kwargs):

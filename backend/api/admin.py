@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from api.models import User, Profile, FoodDonation, Pickup, TrackingUpdate
+from api.models import User, Profile, FoodDonation, Pickup, TrackingUpdate, AdminAuditLog
 from .models import NGOProfile
 from rest_framework.permissions import IsAdminUser
 from api.models import NGOProfile
@@ -75,9 +75,38 @@ class NGOProfileAdmin(admin.ModelAdmin):
     actions = ["approve_ngos"]
 
     def approve_ngos(self, request, queryset):
-        queryset.update(is_verified=True, status="approved")
+        for ngo in queryset:
+            ngo.is_verified = True
+            ngo.status = "approved"
+            ngo.save(update_fields=["is_verified", "status"])
+            AdminAuditLog.objects.create(
+                actor=request.user,
+                actor_email=request.user.email,
+                action="approved",
+                target_type="NGO",
+                target_id=str(ngo.id),
+                target_label=ngo.organization_name,
+                details="NGO registration approved from Django admin",
+            )
 
     approve_ngos.short_description = "Approve selected NGOs"    
+
+
+@admin.register(AdminAuditLog)
+class AdminAuditLogAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "actor_email", "action", "target_type", "target_label")
+    list_filter = ("action", "target_type", "created_at")
+    search_fields = ("actor_email", "target_label", "details")
+    readonly_fields = ("actor", "actor_email", "action", "target_type", "target_id", "target_label", "details", "created_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class AIVerifyNGOView(APIView):
