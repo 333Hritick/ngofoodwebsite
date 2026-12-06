@@ -22,7 +22,7 @@ export default function OtpModal({
         otp: otp,
       });
 
-      alert("Pickup verified. The status is now Picked Up, and the donor was verified by SMS.");
+      alert("Pickup verified. The status is now Picked Up, and Twilio confirmed the donor’s SMS code.");
       onSuccess();
       onClose();
     } catch (err: any) {

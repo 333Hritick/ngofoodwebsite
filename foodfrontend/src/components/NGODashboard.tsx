@@ -71,7 +71,7 @@ const loadAvailableDonations = async () => {
   try {
     await api.post("/pickups/claim/", { donation_id: donationId });
 
-    alert("Donation claimed. A pickup code has been sent to the donor’s mobile number.");
+    alert("Donation claimed. Twilio Verify sent a pickup code to the donor’s mobile number.");
     // 🔥 reload data so donor info visible
     loadData();
 
