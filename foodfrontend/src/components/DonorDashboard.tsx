@@ -38,6 +38,7 @@ export default function DonorDashboard() {
   const [mobileNumber, setMobileNumber] = useState(user?.profile?.phone || '');
   const [mobileMessage, setMobileMessage] = useState('');
   const [savingMobile, setSavingMobile] = useState(false);
+  const [reviewingDonationId, setReviewingDonationId] = useState<number | null>(null);
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -131,6 +132,18 @@ export default function DonorDashboard() {
       setMobileMessage(error.response?.data?.phone?.[0] || 'Could not save the mobile number.');
     } finally {
       setSavingMobile(false);
+    }
+  };
+
+  const reviewDonationPhoto = async (donationId: number) => {
+    setReviewingDonationId(donationId);
+    try {
+      const response = await api.post(`/donations/${donationId}/review-image/`);
+      setDonations((current) => current.map((donation) => donation.id === donationId ? response.data : donation));
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Could not review this photo. Check the AI service configuration and try again.');
+    } finally {
+      setReviewingDonationId(null);
     }
   };
 
@@ -360,7 +373,7 @@ export default function DonorDashboard() {
 
                   <p className="text-gray-600 text-sm mb-4 line-clamp-2">{donation.description}</p>
 
-                  <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} />
+                  <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} onRetry={donation.food_image && donation.image_assessment?.status === 'unavailable' ? () => reviewDonationPhoto(donation.id) : undefined} retrying={reviewingDonationId === donation.id} />
 
                   {donation.delivery_photo && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 p-3"><p className="mb-2 text-sm font-semibold text-green-900">Your donation was delivered</p><img src={donation.delivery_photo} alt={`Delivery confirmation for ${donation.title}`} className="h-44 w-full rounded-lg object-cover" /><p className="mt-2 text-xs text-green-800">Photo shared by the NGO as delivery confirmation.</p></div>}
 

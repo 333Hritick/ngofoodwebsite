@@ -47,7 +47,7 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
 
     # ✅ Role-based permissions
     def get_permissions(self):
-        if self.action == 'create':
+        if self.action in ['create', 'review_image']:
             return [IsDonor()]
         elif self.action in ['update', 'partial_update', 'destroy']:
             return [IsAuthenticated(), IsOwnerOrReadOnly()]
@@ -59,6 +59,16 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
         if donation.food_image:
             donation.image_assessment = assess_food_image(donation.food_image)
             donation.save(update_fields=["image_assessment", "updated_at"])
+
+    @action(detail=True, methods=['post'], permission_classes=[IsDonor], url_path='review-image')
+    def review_image(self, request, pk=None):
+        donation = self.get_object()
+        if not donation.food_image:
+            return Response({'error': 'Add a food photo before requesting an AI review.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        donation.image_assessment = assess_food_image(donation.food_image)
+        donation.save(update_fields=['image_assessment', 'updated_at'])
+        return Response(self.get_serializer(donation).data)
 
     # ✅ Prevent delete after claim
     def destroy(self, request, *args, **kwargs):

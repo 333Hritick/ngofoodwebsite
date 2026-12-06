@@ -2,6 +2,10 @@
 
 ## Running the Backend
 
+### Food photo AI review
+
+Set `OPENAI_API_KEY` in the backend's environment (Render: **Environment** → add variable) to enable image review. After saving it, redeploy the backend. A completed review shows a visual-condition label, observations, and an AI confidence percentage. That percentage describes confidence in the visual review; it is not a food safety score. Without the key, donation photos still save and the dashboard shows that AI review is unavailable.
+
 ### Pickup SMS configuration
 
 Pickup verification codes are sent to the donor's saved mobile number. Configure these environment variables on the backend before enabling NGO claims:
