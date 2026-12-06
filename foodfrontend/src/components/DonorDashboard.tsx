@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
-import { Plus, Package, Clock, MapPin, Trash2, Eye, CheckCircle2, Clock3, UtensilsCrossed } from 'lucide-react';
+import { Plus, Package, Clock, MapPin, Trash2, Eye, CheckCircle2, Clock3, UtensilsCrossed, RefreshCw } from 'lucide-react';
 import TrackingModal from './TrackingModal';
 import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
@@ -18,6 +18,7 @@ interface FoodDonation {
   expiry_time: string;
   pickup_address: string;
   status: string;
+  otp_code?: string | null;
   created_at: string;
   updated_at: string;
   food_image?: string | null;
@@ -127,7 +128,7 @@ export default function DonorDashboard() {
     setMobileMessage('');
     try {
       await api.patch('/profile', { phone: mobileNumber });
-      setMobileMessage('Mobile number saved. Pickup codes will be sent here by SMS.');
+      setMobileMessage('Mobile number saved. Pickup verification codes are shown securely in your dashboard.');
     } catch (error: any) {
       setMobileMessage(error.response?.data?.phone?.[0] || 'Could not save the mobile number.');
     } finally {
@@ -215,19 +216,29 @@ export default function DonorDashboard() {
           ]}
         />
         <form onSubmit={saveMobileNumber} className="mb-6 flex flex-col gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-end">
-          <div className="flex-1"><label htmlFor="donor-mobile" className="block text-sm font-semibold text-slate-800">Mobile for pickup SMS</label><p className="mb-2 text-xs text-slate-600">The NGO must verify a code sent to this number before pickup status can change.</p><input id="donor-mobile" type="tel" autoComplete="tel" required value={mobileNumber} onChange={(e) => setMobileNumber(e.target.value)} placeholder="e.g. +91 98765 43210" className="w-full rounded-lg border border-slate-300 px-3 py-2" /></div>
+          <div className="flex-1"><label htmlFor="donor-mobile" className="block text-sm font-semibold text-slate-800">Mobile contact</label><p className="mb-2 text-xs text-slate-600">The NGO can use this number to coordinate. Your pickup code appears here after a claim.</p><input id="donor-mobile" type="tel" autoComplete="tel" required value={mobileNumber} onChange={(e) => setMobileNumber(e.target.value)} placeholder="e.g. +91 98765 43210" className="w-full rounded-lg border border-slate-300 px-3 py-2" /></div>
           <button type="submit" disabled={savingMobile || !mobileNumber.trim()} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60">{savingMobile ? 'Saving…' : 'Save mobile'}</button>
           {mobileMessage && <p role="status" className="text-sm text-slate-700 sm:max-w-xs">{mobileMessage}</p>}
         </form>
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-900">My Donations</h2>
-          <button
-            onClick={() => setShowForm(!showForm)}
-            className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors flex items-center gap-2"
-          >
-            <Plus size={20} />
-            {showForm ? 'Cancel' : 'New Donation'}
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void loadDonations()}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-slate-700 hover:bg-slate-50 transition-colors flex items-center gap-2"
+              title="Refresh donation status and pickup code"
+            >
+              <RefreshCw size={18} /> Refresh
+            </button>
+            <button
+              onClick={() => setShowForm(!showForm)}
+              className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors flex items-center gap-2"
+            >
+              <Plus size={20} />
+              {showForm ? 'Cancel' : 'New Donation'}
+            </button>
+          </div>
         </div>
 
         {showForm && (
@@ -372,6 +383,14 @@ export default function DonorDashboard() {
                   </div>
 
                   <p className="text-gray-600 text-sm mb-4 line-clamp-2">{donation.description}</p>
+
+                  {donation.status === 'claimed' && donation.otp_code && (
+                    <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Pickup code</p>
+                      <p className="mt-1 font-mono text-3xl font-bold tracking-[0.25em] text-emerald-950">{donation.otp_code}</p>
+                      <p className="mt-2 text-xs leading-5 text-emerald-900">Share this code with the NGO in person when they collect the food. Do not share it before the handoff.</p>
+                    </div>
+                  )}
 
                   <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} onRetry={donation.food_image && donation.image_assessment?.status === 'unavailable' ? () => reviewDonationPhoto(donation.id) : undefined} retrying={reviewingDonationId === donation.id} />
 

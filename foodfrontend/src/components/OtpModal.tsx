@@ -22,7 +22,7 @@ export default function OtpModal({
         otp: otp,
       });
 
-      alert("Pickup verified. The status is now Picked Up, and Twilio confirmed the donor’s SMS code.");
+      alert("Pickup verified. The status is now Picked Up.");
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -36,7 +36,7 @@ export default function OtpModal({
     <div className="fixed inset-0 bg-black/40 flex justify-center items-center">
       <div className="bg-white p-6 rounded-xl w-80">
         <h2 className="text-lg font-semibold mb-2">Verify donor pickup code</h2>
-        <p className="mb-3 text-sm text-gray-600">Enter the six-digit code sent to the donor’s mobile. This verification unlocks the delivery status update.</p>
+        <p className="mb-3 text-sm text-gray-600">Ask the donor for the six-digit code shown in their dashboard at handoff. This verification unlocks the delivery status update.</p>
 
         <input
           value={otp}
