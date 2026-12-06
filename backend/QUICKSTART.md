@@ -13,11 +13,13 @@ Pickup verification codes are sent to the donor's saved mobile number. Configure
 ```text
 TWILIO_ACCOUNT_SID=your_account_sid
 TWILIO_AUTH_TOKEN=your_auth_token
-TWILIO_FROM_NUMBER=+1XXXXXXXXXX
+TWILIO_VERIFY_SERVICE_SID=VAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 SMS_DEFAULT_COUNTRY_CODE=+91
 ```
 
-`SMS_DEFAULT_COUNTRY_CODE` is used only when a donor saves a local number without a country prefix. Use an SMS-enabled Twilio sender, and keep the credentials in the deployment environment rather than source control. After deploying, apply the database migration with `python manage.py migrate` to add delivery-photo storage.
+Create a Verify Service in Twilio Console (**Identity → Verify → Services**) and use its `VA...` Service SID. The backend uses Verify both to send and validate the pickup code; it no longer sends an app-generated custom SMS. Keep the credentials in the deployment environment rather than source control. `SMS_DEFAULT_COUNTRY_CODE` is used only when a donor saves a local number without a country prefix.
+
+Twilio's trial includes up to 40 Verify attempts, but trial messages can only go to phone numbers verified in that Twilio account (up to five recipients). This is useful for testing with your own verified number, not for sending to arbitrary donors. See [Twilio's Verify trial restrictions](https://www.twilio.com/docs/usage/trials/try-out-verify). After deploying, apply the database migration with `python manage.py migrate` if any migrations are pending.
 
 For local development, copy `backend/.env.example` to `backend/.env` and fill in the Twilio values. Copy `foodfrontend/.env.example` to `foodfrontend/.env.local` to point the frontend at the local Django server. Vite reads the API URL when it starts, so restart the frontend after changing it. Production must have the Twilio variables configured in the backend host's environment and the frontend must be rebuilt with its intended `VITE_API_BASE_URL`.
 

@@ -37,30 +37,67 @@ def normalize_phone(phone):
     return normalized
 
 
-def send_pickup_otp(phone, otp, donation_title):
+def _twilio_verify_settings():
     account_sid = os.getenv('TWILIO_ACCOUNT_SID')
     auth_token = os.getenv('TWILIO_AUTH_TOKEN')
-    from_number = os.getenv('TWILIO_FROM_NUMBER')
-    if not account_sid or not auth_token or not from_number:
-        raise SMSConfigurationError('SMS delivery is not configured. Contact the site administrator.')
+    service_sid = os.getenv('TWILIO_VERIFY_SERVICE_SID')
+    if not account_sid or not auth_token or not service_sid:
+        raise SMSConfigurationError(
+            'Twilio Verify is not configured. Set the account credentials and Verify Service SID on the backend.'
+        )
+    return account_sid, auth_token, service_sid
 
+
+def _provider_error(response):
+    try:
+        payload = response.json()
+        code = payload.get('code')
+        message = payload.get('message')
+    except (ValueError, AttributeError):
+        code = None
+        message = None
+    code_note = f' (provider code {code})' if code else ''
+    detail = f' {message}' if message else ''
+    raise SMSDeliveryError(
+        f'Twilio could not process the pickup verification{code_note}.{detail}'.strip()
+    )
+
+
+def send_pickup_otp(phone):
+    """Ask Twilio Verify to generate and send the OTP (no custom SMS template)."""
+    account_sid, auth_token, service_sid = _twilio_verify_settings()
     to_number = normalize_phone(phone)
     response = requests.post(
-        f'https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json',
-        data={
-            'From': from_number,
-            'To': to_number,
-            'Body': f'FoodShare pickup code for "{donation_title}": {otp}. Share it with the NGO when they collect your donation.',
-        },
+        f'https://verify.twilio.com/v2/Services/{service_sid}/Verifications',
+        data={'To': to_number, 'Channel': 'sms'},
         auth=(account_sid, auth_token),
         timeout=12,
     )
     if not response.ok:
-        try:
-            provider_code = response.json().get('code')
-        except (ValueError, AttributeError):
-            provider_code = None
-        code_note = f' (provider code {provider_code})' if provider_code else ''
-        raise SMSDeliveryError(
-            f'SMS provider rejected the pickup code{code_note}. Check the Twilio account, sender, and destination number.'
-        )
+        _provider_error(response)
+
+    try:
+        status = response.json().get('status')
+    except (ValueError, AttributeError):
+        status = None
+    if status not in {'pending', 'approved'}:
+        raise SMSDeliveryError('Twilio did not start the pickup verification. Please try again.')
+
+
+def verify_pickup_otp(phone, otp):
+    """Validate an NGO-entered OTP using Twilio Verify."""
+    account_sid, auth_token, service_sid = _twilio_verify_settings()
+    to_number = normalize_phone(phone)
+    response = requests.post(
+        f'https://verify.twilio.com/v2/Services/{service_sid}/VerificationCheck',
+        data={'To': to_number, 'Code': otp},
+        auth=(account_sid, auth_token),
+        timeout=12,
+    )
+    if not response.ok:
+        _provider_error(response)
+
+    try:
+        return response.json().get('status') == 'approved'
+    except (ValueError, AttributeError):
+        raise SMSDeliveryError('Twilio returned an unreadable verification response.')

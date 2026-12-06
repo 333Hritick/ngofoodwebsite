@@ -8,9 +8,13 @@ from api.models import Pickup, FoodDonation, TrackingUpdate
 from api.serializers import PickupSerializer
 from api.permissions import IsNGO
 
-import secrets
 import logging
-from api.services.sms import send_pickup_otp, SMSConfigurationError, SMSDeliveryError
+from api.services.sms import (
+    send_pickup_otp,
+    verify_pickup_otp,
+    SMSConfigurationError,
+    SMSDeliveryError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -88,11 +92,9 @@ class ClaimDonationView(APIView):
 
         donor_profile = getattr(donation.donor, 'profile', None)
         donor_phone = donor_profile.phone if donor_profile else None
-        otp = f'{secrets.randbelow(900000) + 100000}'
-
         # Send the code to the donor's mobile before changing the donation state.
         try:
-            send_pickup_otp(donor_phone, otp, donation.title)
+            send_pickup_otp(donor_phone)
         except ValueError as exc:
             return Response({'error': str(exc)}, status=400)
         except SMSConfigurationError as exc:
@@ -105,7 +107,8 @@ class ClaimDonationView(APIView):
             logger.exception('Pickup OTP SMS delivery failed')
             return Response({'error': 'Could not send the pickup code. Please try again.'}, status=503)
 
-        donation.otp_code = otp
+        # Twilio Verify owns the one-time code; don't store it in the donation row.
+        donation.otp_code = None
         donation.otp_verified = False
         donation.status = "claimed"
         donation.save()
@@ -177,11 +180,24 @@ class VerifyDonationOTPView(APIView):
                 status=400
             )
 
-        if donation.otp_code != otp:
-            return Response(
-                {"error": "Invalid OTP"},
-                status=400
-            )
+        donor_profile = getattr(donation.donor, 'profile', None)
+        donor_phone = donor_profile.phone if donor_profile else None
+        try:
+            is_valid = verify_pickup_otp(donor_phone, str(otp).strip())
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=400)
+        except SMSConfigurationError as exc:
+            logger.error('Pickup SMS configuration is incomplete')
+            return Response({'error': str(exc)}, status=503)
+        except SMSDeliveryError as exc:
+            logger.warning('Pickup OTP verification was rejected by Twilio: %s', str(exc))
+            return Response({'error': str(exc)}, status=503)
+        except Exception:
+            logger.exception('Pickup OTP verification failed')
+            return Response({'error': 'Could not verify the pickup code. Please try again.'}, status=503)
+
+        if not is_valid:
+            return Response({'error': 'Invalid or expired OTP'}, status=400)
 
         # ✅ OTP Verified
         donation.status = "picked_up"
