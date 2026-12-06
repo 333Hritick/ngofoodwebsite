@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from api.models import User, Profile, NGOProfile
 from api.services.ai_ngo_verifier import verify_ngo_ai
-from api.services.sms import normalize_phone
+from api.services.phone import normalize_phone
 
 
 
