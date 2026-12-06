@@ -12,11 +12,12 @@ class FoodDonationSerializer(serializers.ModelSerializer):
     donor_phone = serializers.SerializerMethodField()
     donor_address = serializers.SerializerMethodField()
     delivery_photo = serializers.SerializerMethodField()
+    otp_code = serializers.SerializerMethodField()
 
     class Meta:
         model = FoodDonation
         fields = "__all__"
-        read_only_fields = ["donor", "image_assessment"]
+        read_only_fields = ["donor", "image_assessment", "otp_verified", "status"]
 
     def validate_food_image(self, uploaded_file):
         if uploaded_file.size > MAX_FOOD_IMAGE_SIZE:
@@ -65,3 +66,16 @@ class FoodDonationSerializer(serializers.ModelSerializer):
             return None
         request = self.context.get('request')
         return request.build_absolute_uri(photo.url) if request else photo.url
+
+    def get_otp_code(self, obj):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if (
+            obj.status == 'claimed'
+            and user
+            and user.is_authenticated
+            and user.role == 'donor'
+            and obj.donor_id == user.id
+        ):
+            return obj.otp_code
+        return None

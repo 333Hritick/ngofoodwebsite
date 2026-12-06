@@ -121,7 +121,7 @@ class RegisterSerializer(serializers.Serializer):
             })
         if attrs.get('role') == 'donor' and not attrs.get('phone', '').strip():
             raise serializers.ValidationError({
-                'phone': 'A mobile number is required so pickup verification codes can be sent by SMS.'
+                'phone': 'A mobile contact number is required so the NGO can coordinate the pickup.'
             })
         return attrs
 

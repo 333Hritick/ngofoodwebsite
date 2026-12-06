@@ -103,7 +103,7 @@ class UpdateStatusView(APIView):
         # The pickup OTP is the sole way to enter the picked-up state.
         if not pickup.donation.otp_verified:
             return Response(
-                {'error': 'Verify the donor SMS code before changing pickup status.'},
+                {'error': 'Verify the donor pickup code before changing pickup status.'},
                 status=status.HTTP_403_FORBIDDEN
             )
 

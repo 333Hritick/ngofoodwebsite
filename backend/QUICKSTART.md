@@ -6,22 +6,11 @@
 
 Set `OPENAI_API_KEY` in the backend's environment (Render: **Environment** → add variable) to enable image review. After saving it, redeploy the backend. A completed review shows a visual-condition label, observations, and an AI confidence percentage. That percentage describes confidence in the visual review; it is not a food safety score. Without the key, donation photos still save and the dashboard shows that AI review is unavailable.
 
-### Pickup SMS configuration
+### Free pickup-code verification
 
-Pickup verification codes are sent to the donor's saved mobile number. Configure these environment variables on the backend before enabling NGO claims:
+Pickup claims use an in-app six-digit code and do not require an SMS provider or paid account. When an NGO claims a donation, the code appears only in that donor's dashboard. The donor shares it with the NGO at the handoff; the NGO must enter it before the donation can move to `picked_up`. The code is not returned to NGO or admin accounts.
 
-```text
-TWILIO_ACCOUNT_SID=your_account_sid
-TWILIO_AUTH_TOKEN=your_auth_token
-TWILIO_VERIFY_SERVICE_SID=VAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-SMS_DEFAULT_COUNTRY_CODE=+91
-```
-
-Create a Verify Service in Twilio Console (**Identity → Verify → Services**) and use its `VA...` Service SID. The backend uses Verify both to send and validate the pickup code; it no longer sends an app-generated custom SMS. Keep the credentials in the deployment environment rather than source control. `SMS_DEFAULT_COUNTRY_CODE` is used only when a donor saves a local number without a country prefix.
-
-Twilio's trial includes up to 40 Verify attempts, but trial messages can only go to phone numbers verified in that Twilio account (up to five recipients). This is useful for testing with your own verified number, not for sending to arbitrary donors. See [Twilio's Verify trial restrictions](https://www.twilio.com/docs/usage/trials/try-out-verify). After deploying, apply the database migration with `python manage.py migrate` if any migrations are pending.
-
-For local development, copy `backend/.env.example` to `backend/.env` and fill in the Twilio values. Copy `foodfrontend/.env.example` to `foodfrontend/.env.local` to point the frontend at the local Django server. Vite reads the API URL when it starts, so restart the frontend after changing it. Production must have the Twilio variables configured in the backend host's environment and the frontend must be rebuilt with its intended `VITE_API_BASE_URL`.
+For local development, copy `foodfrontend/.env.example` to `foodfrontend/.env.local` to point the frontend at the local Django server. Vite reads the API URL when it starts, so restart the frontend after changing it. Production frontend builds must use their intended `VITE_API_BASE_URL`.
 
 1. **Activate virtual environment**
 ```bash
