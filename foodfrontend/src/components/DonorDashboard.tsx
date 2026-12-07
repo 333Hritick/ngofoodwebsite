@@ -17,6 +17,8 @@ interface FoodDonation {
   food_type: string;
   expiry_time: string;
   pickup_address: string;
+  pickup_latitude?: number | null;
+  pickup_longitude?: number | null;
   status: string;
   otp_code?: string | null;
   created_at: string;
@@ -36,6 +38,8 @@ export default function DonorDashboard() {
   const [foodImagePreview, setFoodImagePreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [pickupLocation, setPickupLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locatingPickup, setLocatingPickup] = useState(false);
   const [mobileNumber, setMobileNumber] = useState(user?.profile?.phone || '');
   const [mobileMessage, setMobileMessage] = useState('');
   const [savingMobile, setSavingMobile] = useState(false);
@@ -87,6 +91,10 @@ export default function DonorDashboard() {
     payload.append('food_type', formData.food_type);
     payload.append('expiry_time', new Date(formData.expiry_time).toISOString());
     payload.append('pickup_address', formData.pickup_address);
+    if (pickupLocation) {
+      payload.append('pickup_latitude', pickupLocation.latitude.toFixed(6));
+      payload.append('pickup_longitude', pickupLocation.longitude.toFixed(6));
+    }
     if (foodImage) payload.append('food_image', foodImage);
     await api.post('/donations/', payload);
     setFormData({
@@ -98,6 +106,7 @@ export default function DonorDashboard() {
       pickup_address: '',
     });
     setFoodImage(null);
+    setPickupLocation(null);
     setShowForm(false);
     await loadDonations();
   } catch (error: any) {
@@ -110,6 +119,26 @@ export default function DonorDashboard() {
     setSubmitting(false);
   }
 };
+
+  const pinPickupLocation = () => {
+    if (!navigator.geolocation) {
+      setFormError('Location is not available in this browser. You can still post using the pickup address.');
+      return;
+    }
+    setLocatingPickup(true);
+    setFormError('');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setPickupLocation({ latitude: coords.latitude, longitude: coords.longitude });
+        setLocatingPickup(false);
+      },
+      () => {
+        setFormError('Could not get your location. Allow location access or continue with the pickup address.');
+        setLocatingPickup(false);
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+    );
+  };
   const handleDelete = async (id: number) => {
     if (confirm('Are you sure you want to delete this donation?')) {
       try {
@@ -327,10 +356,20 @@ export default function DonorDashboard() {
                   type="text"
                   required
                   value={formData.pickup_address}
-                  onChange={(e) => setFormData({ ...formData, pickup_address: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, pickup_address: e.target.value });
+                    setPickupLocation(null);
+                  }}
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
                   placeholder="Where NGOs can collect the food"
                 />
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <button type="button" onClick={pinPickupLocation} disabled={locatingPickup} className="inline-flex items-center gap-2 rounded-lg border border-green-700 px-3 py-2 text-sm font-semibold text-green-800 hover:bg-green-50 disabled:opacity-60">
+                      <MapPin size={16} /> {locatingPickup ? 'Getting location…' : pickupLocation ? 'Refresh pickup pin' : 'Pin pickup location'}
+                    </button>
+                    {pickupLocation && <span className="text-sm text-green-800">Pickup location pinned for nearby NGO matching.</span>}
+                    <span className="text-xs text-slate-500">Exact coordinates are only used to calculate distance and are not shown to NGOs.</span>
+                  </div>
               </div>
 
               <div className="rounded-xl border border-dashed border-green-300 bg-green-50/60 p-4">

@@ -21,6 +21,7 @@ interface FoodDonation {
   food_image?: string | null;
   image_assessment?: FoodImageAssessment | null;
   delivery_photo?: string | null;
+  distance_km?: number | null;
 }
 
 interface Pickup {
@@ -42,6 +43,10 @@ export default function NGODashboard() {
   const [selectedDonation, setSelectedDonation] = useState<number | null>(null);
   const [selectedPickup, setSelectedPickup] = useState<number | null>(null);
   const [otpDonationId, setOtpDonationId] = useState<number | null>(null);
+  const [ngoLocation, setNgoLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [radiusKm, setRadiusKm] = useState('any');
+  const [locating, setLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState('');
 
   useEffect(() => {
     loadData();
@@ -58,6 +63,56 @@ const loadAvailableDonations = async () => {
     console.error(error);
   }
 };
+
+  const findNearbyDonations = () => {
+    if (!navigator.geolocation) {
+      setLocationMessage('Location is not available in this browser.');
+      return;
+    }
+    setLocating(true);
+    setLocationMessage('');
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      const location = { latitude: coords.latitude, longitude: coords.longitude };
+      try {
+        const res = await api.post('/donations/nearby/', location);
+        setNgoLocation(location);
+        setAvailableDonations(res.data.results || res.data);
+        setLocationMessage('Nearby offers are sorted by distance. Your location is only used for this search.');
+      } catch (error: any) {
+        console.error('Nearby donation search failed:', error.response?.status, error.response?.data || error.message);
+        const responseData = error.response?.data;
+        const detail = typeof responseData === 'string'
+          ? responseData
+          : responseData?.error || responseData?.detail || responseData?.message;
+        const status = error.response?.status;
+        setLocationMessage(
+          detail || (status === 404
+            ? 'Nearby search is not available on the server yet. Deploy the latest backend update and try again.'
+            : status === 403
+              ? 'Nearby search is only available to NGO accounts. Sign in with your NGO account and try again.'
+              : status === 401
+                ? 'Your session has expired. Sign in again and retry nearby search.'
+                : `Could not find nearby offers${status ? ` (server error ${status})` : ''}. Check the backend logs and try again.`),
+        );
+      } finally {
+        setLocating(false);
+      }
+    }, () => {
+      setLocationMessage('Location access was unavailable. You can still browse all offers.');
+      setLocating(false);
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  };
+
+  const resetNearbySearch = () => {
+    setNgoLocation(null);
+    setRadiusKm('any');
+    setLocationMessage('');
+    void loadAvailableDonations();
+  };
+
+  const visibleDonations = availableDonations.filter((donation) => donation.status === 'available' && (
+    radiusKm === 'any' || (donation.distance_km != null && donation.distance_km <= Number(radiusKm))
+  ));
   const loadMyPickups = async () => {
     try {
       const res = await api.get('/pickups');
@@ -182,9 +237,18 @@ const loadAvailableDonations = async () => {
       {/* AVAILABLE TAB */}
       {activeTab === 'available' ? (
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <>
+        <section className="mb-6 rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50 to-lime-50 p-5 sm:flex sm:items-center sm:justify-between">
+          <div><h2 className="text-lg font-bold text-slate-900">Find food near your NGO</h2><p className="mt-1 text-sm text-slate-600">Use your current location to sort pinned donations by distance. Your location is not saved.</p></div>
+          <div className="mt-4 flex flex-wrap gap-2 sm:mt-0">
+            {ngoLocation ? <button type="button" onClick={resetNearbySearch} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Browse all offers</button> : <button type="button" onClick={findNearbyDonations} disabled={locating} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">{locating ? 'Finding location…' : 'Find nearby offers'}</button>}
+            {ngoLocation && <select aria-label="Maximum distance" value={radiusKm} onChange={(e) => setRadiusKm(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="any">Any distance</option><option value="5">Within 5 km</option><option value="10">Within 10 km</option><option value="25">Within 25 km</option><option value="50">Within 50 km</option></select>}
+          </div>
+          {locationMessage && <p role="status" className="mt-3 basis-full text-sm text-slate-600 sm:mt-2">{locationMessage}</p>}
+        </section>
+        {visibleDonations.length === 0 ? <div className="rounded-xl bg-white p-10 text-center text-slate-600">No available offers match this search yet.</div> : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
 
-          {availableDonations.map((donation) => (
+          {visibleDonations.map((donation) => (
 
             <div
               key={donation.id}
@@ -206,6 +270,7 @@ const loadAvailableDonations = async () => {
               <p className="mt-3 text-sm sm:text-base text-gray-700 break-words">
                 {donation.description}
               </p>
+              {ngoLocation && <p className="mt-3 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-800"><span aria-hidden="true">📍</span>{donation.distance_km == null ? 'Pickup pin not provided' : `${donation.distance_km} km away`}</p>}
 
               <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} />
 
@@ -224,7 +289,7 @@ const loadAvailableDonations = async () => {
               </button>
             </div>
           ))}
-        </div>
+        </div>}</>
 
       ) : (
 

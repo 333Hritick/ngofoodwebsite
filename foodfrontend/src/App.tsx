@@ -13,6 +13,7 @@ import AdminPickups from "./components/AdminPickups";
 
 import Navbar from "./components1/Navbar";
 import Hero from "./components1/Hero";
+import About from "./components1/About";
 import HowItWorks from "./components1/HowItWorks";
 import Ngo from "./components1/Ngo";
 import Stats from "./components1/Stats";
@@ -46,6 +47,7 @@ function App() {
             <>
               <Navbar />
               <Hero />
+              <About />
               <HowItWorks />
               <Ngo />
               <Stats />
