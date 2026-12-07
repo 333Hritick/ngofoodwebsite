@@ -1,5 +1,8 @@
+import math
+
 from rest_framework import serializers
 from api.models import FoodDonation
+from api.services.media_storage import media_url
 
 
 MAX_FOOD_IMAGE_SIZE = 5 * 1024 * 1024
@@ -13,11 +16,25 @@ class FoodDonationSerializer(serializers.ModelSerializer):
     donor_address = serializers.SerializerMethodField()
     delivery_photo = serializers.SerializerMethodField()
     otp_code = serializers.SerializerMethodField()
+    distance_km = serializers.SerializerMethodField()
+    pickup_latitude = serializers.DecimalField(max_digits=9, decimal_places=6, required=False, allow_null=True, write_only=True)
+    pickup_longitude = serializers.DecimalField(max_digits=9, decimal_places=6, required=False, allow_null=True, write_only=True)
 
     class Meta:
         model = FoodDonation
         fields = "__all__"
         read_only_fields = ["donor", "image_assessment", "otp_verified", "status"]
+
+    def validate(self, attrs):
+        latitude = attrs.get('pickup_latitude', getattr(self.instance, 'pickup_latitude', None))
+        longitude = attrs.get('pickup_longitude', getattr(self.instance, 'pickup_longitude', None))
+        if (latitude is None) != (longitude is None):
+            raise serializers.ValidationError('Pickup latitude and longitude must be provided together.')
+        if latitude is not None and not -90 <= float(latitude) <= 90:
+            raise serializers.ValidationError({'pickup_latitude': 'Latitude must be between -90 and 90.'})
+        if longitude is not None and not -180 <= float(longitude) <= 180:
+            raise serializers.ValidationError({'pickup_longitude': 'Longitude must be between -180 and 180.'})
+        return attrs
 
     def validate_food_image(self, uploaded_file):
         if uploaded_file.size > MAX_FOOD_IMAGE_SIZE:
@@ -58,14 +75,11 @@ class FoodDonationSerializer(serializers.ModelSerializer):
         return obj.pickup_address
 
     def get_delivery_photo(self, obj):
+        request = self.context.get('request')
         try:
-            photo = obj.pickup.delivery_photo
+            return media_url(obj.pickup.delivery_photo, request)
         except Exception:
             return None
-        if not photo:
-            return None
-        request = self.context.get('request')
-        return request.build_absolute_uri(photo.url) if request else photo.url
 
     def get_otp_code(self, obj):
         request = self.context.get('request')
@@ -79,3 +93,15 @@ class FoodDonationSerializer(serializers.ModelSerializer):
         ):
             return obj.otp_code
         return None
+
+    def get_distance_km(self, obj):
+        origin = self.context.get('match_origin')
+        if not origin or obj.pickup_latitude is None or obj.pickup_longitude is None:
+            return None
+
+        origin_lat, origin_lon = origin
+        lat1, lon1 = math.radians(origin_lat), math.radians(origin_lon)
+        lat2, lon2 = math.radians(float(obj.pickup_latitude)), math.radians(float(obj.pickup_longitude))
+        delta_lat, delta_lon = lat2 - lat1, lon2 - lon1
+        haversine = math.sin(delta_lat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(delta_lon / 2) ** 2
+        return round(6371.0088 * 2 * math.atan2(math.sqrt(haversine), math.sqrt(1 - haversine)), 1)

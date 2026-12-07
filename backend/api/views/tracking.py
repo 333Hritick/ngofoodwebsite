@@ -7,6 +7,8 @@ from api.models import TrackingUpdate, Pickup, FoodDonation
 from api.serializers import TrackingUpdateSerializer
 from api.permissions import IsNGO
 from rest_framework.parsers import MultiPartParser, FormParser
+from api.services.media_storage import upload_image, MediaStorageError
+import os
 
 
 class TrackingUpdateView(APIView):
@@ -144,8 +146,20 @@ class UpdateStatusView(APIView):
         if not valid_signature:
             return Response({'error': 'The delivery photo is not a valid supported image.'}, status=status.HTTP_400_BAD_REQUEST)
         
+        # Persist delivery photos off Render's ephemeral filesystem when configured.
+        try:
+            cloud_url = upload_image(delivery_photo, 'ngofoodwebsite/delivery_photos')
+        except MediaStorageError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        if not cloud_url and (os.getenv('RENDER_SERVICE_ID') or os.getenv('RENDER')):
+            return Response(
+                {'error': 'Delivery photo storage is not configured. Set CLOUDINARY_URL on the backend, then retry.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+
         # Update donation status
-        pickup.delivery_photo = delivery_photo
+        pickup.delivery_photo = cloud_url or delivery_photo
         pickup.save(update_fields=['delivery_photo'])
         pickup.donation.status = new_status
         pickup.donation.save()

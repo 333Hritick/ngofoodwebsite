@@ -4,10 +4,11 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.generics import ListAPIView
 from django.db.models import Q
+from django.utils import timezone
 
 from api.models import FoodDonation
 from api.serializers import FoodDonationSerializer
-from api.permissions import IsDonor, IsOwnerOrReadOnly
+from api.permissions import IsDonor, IsNGO, IsOwnerOrReadOnly
 from api.services.food_image_assessment import assess_food_image
 
 
@@ -45,8 +46,37 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
         print("NO MATCH ❌")
         return FoodDonation.objects.none()
 
+    @action(detail=False, methods=['post'], permission_classes=[IsNGO], url_path='nearby')
+    def nearby(self, request):
+        try:
+            latitude = float(request.data.get('latitude'))
+            longitude = float(request.data.get('longitude'))
+        except (TypeError, ValueError):
+            return Response({'error': 'Valid latitude and longitude are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+            return Response({'error': 'Location coordinates are outside the valid range.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        donations = FoodDonation.objects.select_related('donor', 'donor__profile').filter(
+            status='available', expiry_time__gt=timezone.now()
+        ).order_by('-id')
+        serializer = self.get_serializer(
+            donations,
+            many=True,
+            context={**self.get_serializer_context(), 'match_origin': (latitude, longitude)},
+        )
+        results = list(serializer.data)
+        results.sort(key=lambda donation: (
+            donation['distance_km'] is None,
+            donation['distance_km'] if donation['distance_km'] is not None else float('inf'),
+            donation['expiry_time'],
+        ))
+        return Response(results)
+
     # ✅ Role-based permissions
     def get_permissions(self):
+        if self.action == 'nearby':
+            return [IsNGO()]
         if self.action in ['create', 'review_image']:
             return [IsDonor()]
         elif self.action in ['update', 'partial_update', 'destroy']:

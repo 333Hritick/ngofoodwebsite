@@ -10,6 +10,10 @@ Set `OPENAI_API_KEY` in the backend's environment (Render: **Environment** → a
 
 Pickup claims use an in-app six-digit code and do not require an SMS provider or paid account. When an NGO claims a donation, the code appears only in that donor's dashboard. The donor shares it with the NGO at the handoff; the NGO must enter it before the donation can move to `picked_up`. The code is not returned to NGO or admin accounts.
 
+### Delivery photo storage
+
+Render does not retain files written to its local filesystem across restarts, and this app does not serve local media files in production. For durable delivery photos, create a Cloudinary account and set `CLOUDINARY_URL` on the backend to the connection URL from the Cloudinary Console. The Free plan is $0 with no credit card required, within its monthly quota ([Cloudinary pricing](https://cloudinary.com/pricing)). After deploying, upload a new delivery photo; images uploaded before Cloudinary was configured may need to be uploaded again.
+
 For local development, copy `foodfrontend/.env.example` to `foodfrontend/.env.local` to point the frontend at the local Django server. Vite reads the API URL when it starts, so restart the frontend after changing it. Production frontend builds must use their intended `VITE_API_BASE_URL`.
 
 1. **Activate virtual environment**

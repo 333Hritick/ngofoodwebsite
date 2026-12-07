@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from api.models import Pickup
 from .donation_serializers import FoodDonationSerializer
+from api.services.media_storage import media_url
 
 
 class PickupSerializer(serializers.ModelSerializer):
@@ -15,11 +16,11 @@ class PickupSerializer(serializers.ModelSerializer):
         fields = ['id', 'donation', 'donor_name','ngo_name', 'status', 'claimed_at', 'delivery_photo']
 
     def get_delivery_photo(self, obj):
-        if not obj.delivery_photo:
-            return None
         request = self.context.get('request')
-        url = obj.delivery_photo.url
-        return request.build_absolute_uri(url) if request else url
+        try:
+            return media_url(obj.delivery_photo, request)
+        except Exception:
+            return None
 
     def get_donation(self, obj):
         return FoodDonationSerializer(
