@@ -116,7 +116,7 @@ class FoodDonation(models.Model):
 class Pickup(models.Model):
     donation = models.OneToOneField(FoodDonation, on_delete=models.CASCADE, related_name='pickup')
     ngo = models.ForeignKey(User, on_delete=models.CASCADE, related_name='pickups')
-    delivery_photo = models.FileField(upload_to='delivery_photos/', blank=True, null=True)
+    delivery_photo = models.FileField(upload_to='delivery_photos/', blank=True, null=True, max_length=1000)
     claimed_at = models.DateTimeField(auto_now_add=True)
 
 

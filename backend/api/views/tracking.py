@@ -9,6 +9,9 @@ from api.permissions import IsNGO
 from rest_framework.parsers import MultiPartParser, FormParser
 from api.services.media_storage import upload_image, MediaStorageError
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class TrackingUpdateView(APIView):
@@ -158,14 +161,19 @@ class UpdateStatusView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE
             )
 
-        # Update donation status
-        pickup.delivery_photo = cloud_url or delivery_photo
-        pickup.save(update_fields=['delivery_photo'])
-        pickup.donation.status = new_status
-        pickup.donation.save()
-        
-        # Create tracking update
-        ngo_name = request.user.profile.organization_name or request.user.profile.full_name
+        # Persist the Cloudinary URL and status together after storage has succeeded.
+        try:
+            pickup.delivery_photo = cloud_url or delivery_photo
+            pickup.save(update_fields=['delivery_photo'])
+            pickup.donation.status = new_status
+            pickup.donation.save(update_fields=['status', 'updated_at'])
+        except Exception:
+            logger.exception('Failed saving delivery proof/status for pickup %s', pickup.pk)
+            raise
+
+        profile = getattr(request.user, 'profile', None)
+        ngo_name = (profile.organization_name or profile.full_name) if profile else request.user.email
+        ngo_name = ngo_name or request.user.email
         if not message:
             if new_status == 'picked_up':
                 message = f'Food picked up by {ngo_name}'
