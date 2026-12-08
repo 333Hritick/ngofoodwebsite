@@ -15,7 +15,7 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import DashboardInsights from "./DashboardInsights";
-import { recordAdminAction } from "./adminDataTools";
+import AdminProfileChangeRequests from "./AdminProfileChangeRequests";
 
 interface NGO {
   id: number;
@@ -343,6 +343,8 @@ export default function AdminDashboard() {
           ] },
         ]}
       />
+
+      <AdminProfileChangeRequests token={token} />
 
       <section className="mb-7 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-sm sm:p-6" aria-labelledby="attention-heading">
         <div className="mb-4 flex items-start justify-between gap-4"><div><p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[.15em] text-amber-800"><AlertTriangle size={15} />Operations watch</p><h2 id="attention-heading" className="mt-1 text-lg font-semibold text-slate-950">Items that may need attention</h2></div><span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-900">{expiredDonations.length + expiringDonations.length + stalledPickups.length} alerts</span></div>

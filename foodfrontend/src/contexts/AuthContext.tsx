@@ -20,6 +20,7 @@ interface Profile {
 
 interface UserWithProfile extends User {
   profile: Profile;
+  pending_profile_change?: { id: number; proposed_data: Partial<Profile> & { email?: string }; requested_at: string } | null;
 }
 
 interface AuthContextType {
@@ -28,6 +29,7 @@ interface AuthContextType {
   signUp: (formData: FormData) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  reloadUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -57,6 +59,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const reloadUser = async () => {
+    const response = await api.get('/auth/me');
+    setUser(response.data);
   };
 
   const signUp = async (formData: FormData) => {
@@ -108,7 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, signUp, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, loading, signUp, signIn, signOut, reloadUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Building2, HeartHandshake, Store } from "lucide-react";
+import { ArrowUpRight, Building2, Store } from "lucide-react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { revealContainer, revealItem } from "./Reveal";

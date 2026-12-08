@@ -7,6 +7,7 @@ import UpdateStatusModal from './UpdateStatusModal';
 import OtpModal from "./OtpModal";
 import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
+import ProfileSettings from './ProfileSettings';
 
 type DonationStatus = "available" | "claimed" | "picked_up" | "delivered";
 
@@ -15,6 +16,7 @@ interface FoodDonation {
   title: string;
   description: string;
   status: DonationStatus;
+  updated_at?: string;
   donor_name?: string;
   donor_phone?: string;
   donor_address?: string;
@@ -39,7 +41,7 @@ export default function NGODashboard() {
 
   const [availableDonations, setAvailableDonations] = useState<FoodDonation[]>([]);
   const [myPickups, setMyPickups] = useState<Pickup[]>([]);
-  const [activeTab, setActiveTab] = useState<'available' | 'my-pickups'>('available');
+  const [activeTab, setActiveTab] = useState<'available' | 'in-progress' | 'history'>('available');
   const [selectedDonation, setSelectedDonation] = useState<number | null>(null);
   const [selectedPickup, setSelectedPickup] = useState<number | null>(null);
   const [otpDonationId, setOtpDonationId] = useState<number | null>(null);
@@ -155,6 +157,9 @@ const loadAvailableDonations = async () => {
 
   const pickupCount = (status: DonationStatus) => myPickups.filter((pickup) => pickup.donation?.status === status).length;
   const activePickupCount = pickupCount('claimed') + pickupCount('picked_up');
+  const displayedPickups = myPickups.filter((pickup) => activeTab === 'history'
+    ? pickup.donation?.status === 'delivered'
+    : ['claimed', 'picked_up'].includes(pickup.donation?.status || ''));
 
   return (
   <div className="min-h-screen bg-gray-50">
@@ -171,12 +176,7 @@ const loadAvailableDonations = async () => {
           </p>
         </div>
 
-        <button
-          onClick={() => signOut()}
-          className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded w-full sm:w-auto"
-        >
-          Sign Out
-        </button>
+        <div className="flex w-full gap-2 sm:w-auto"><ProfileSettings /><button onClick={() => signOut()} className="flex-1 rounded-lg bg-red-500 px-4 py-2 text-white hover:bg-red-600 sm:flex-none">Sign Out</button></div>
       </div>
     </nav>
 
@@ -222,14 +222,20 @@ const loadAvailableDonations = async () => {
           </button>
 
           <button
-            onClick={() => setActiveTab('my-pickups')}
+            onClick={() => setActiveTab('in-progress')}
             className={`pb-2 text-sm sm:text-base font-medium ${
-              activeTab === 'my-pickups'
+              activeTab === 'in-progress'
                 ? 'border-b-2 border-green-600 text-green-600'
                 : 'text-gray-600'
             }`}
           >
-            My Pickups
+            In progress <span className="ml-1 rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-800">{activePickupCount}</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('history')}
+            className={`pb-2 text-sm sm:text-base font-medium ${activeTab === 'history' ? 'border-b-2 border-green-600 text-green-600' : 'text-gray-600'}`}
+          >
+            Delivery history <span className="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">{pickupCount('delivered')}</span>
           </button>
         </nav>
       </div>
@@ -293,10 +299,10 @@ const loadAvailableDonations = async () => {
 
       ) : (
 
-        /* MY PICKUPS TAB */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        /* IN-PROGRESS OR DELIVERY HISTORY */
+        displayedPickups.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center"><h2 className="font-semibold text-slate-900">{activeTab === 'history' ? 'No deliveries completed yet' : 'No pickups in progress'}</h2><p className="mt-1 text-sm text-slate-500">{activeTab === 'history' ? 'Completed and verified deliveries will be kept here.' : 'Claim an available offer to see its pickup progress here.'}</p></div> : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
 
-          {myPickups.map((pickup) => (
+          {displayedPickups.map((pickup) => (
 
             <div
               key={pickup.id}
@@ -314,6 +320,8 @@ const loadAvailableDonations = async () => {
               >
                 {pickup.donation?.status}
               </span>
+
+              {activeTab === 'history' && <div className="mt-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3"><p className="text-sm font-bold text-emerald-900">Successfully delivered</p><p className="mt-1 text-xs text-emerald-800">Completed {new Date(pickup.donation?.updated_at || pickup.claimed_at).toLocaleString()}</p></div>}
 
               <p className="mt-3 text-sm sm:text-base text-gray-700 break-words">
                 {pickup.donation?.description}

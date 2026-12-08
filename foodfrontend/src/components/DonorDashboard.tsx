@@ -5,6 +5,7 @@ import { Plus, Package, Clock, MapPin, Trash2, Eye, CheckCircle2, Clock3, Utensi
 import TrackingModal from './TrackingModal';
 import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
+import ProfileSettings from './ProfileSettings';
 
 interface FoodDonation {
   id: number;
@@ -40,9 +41,7 @@ export default function DonorDashboard() {
   const [formError, setFormError] = useState('');
   const [pickupLocation, setPickupLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [locatingPickup, setLocatingPickup] = useState(false);
-  const [mobileNumber, setMobileNumber] = useState(user?.profile?.phone || '');
-  const [mobileMessage, setMobileMessage] = useState('');
-  const [savingMobile, setSavingMobile] = useState(false);
+  const [donationView, setDonationView] = useState<'available' | 'in-progress' | 'history'>('available');
   const [reviewingDonationId, setReviewingDonationId] = useState<number | null>(null);
   const [formData, setFormData] = useState({
     title: '',
@@ -151,20 +150,6 @@ export default function DonorDashboard() {
     }
   };
 
-  const saveMobileNumber = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingMobile(true);
-    setMobileMessage('');
-    try {
-      await api.patch('/profile', { phone: mobileNumber });
-      setMobileMessage('Mobile number saved. Pickup verification codes are shown securely in your dashboard.');
-    } catch (error: any) {
-      setMobileMessage(error.response?.data?.phone?.[0] || 'Could not save the mobile number.');
-    } finally {
-      setSavingMobile(false);
-    }
-  };
-
   const reviewDonationPhoto = async (donationId: number) => {
     setReviewingDonationId(donationId);
     try {
@@ -210,12 +195,7 @@ export default function DonorDashboard() {
             <h1 className="text-2xl font-bold text-gray-900">Food Share</h1>
             <p className="text-sm text-gray-600">Welcome, {user?.profile?.full_name}</p>
           </div>
-          <button
-            onClick={() => signOut()}
-            className="text-gray-600 hover:text-gray-900"
-          >
-            Sign Out
-          </button>
+          <div className="flex items-center gap-2"><ProfileSettings /><button onClick={() => signOut()} className="rounded-lg px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-900">Sign Out</button></div>
         </div>
       </nav>
 
@@ -244,11 +224,6 @@ export default function DonorDashboard() {
             })) },
           ]}
         />
-        <form onSubmit={saveMobileNumber} className="mb-6 flex flex-col gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-end">
-          <div className="flex-1"><label htmlFor="donor-mobile" className="block text-sm font-semibold text-slate-800">Mobile contact</label><p className="mb-2 text-xs text-slate-600">The NGO can use this number to coordinate. Your pickup code appears here after a claim.</p><input id="donor-mobile" type="tel" autoComplete="tel" required value={mobileNumber} onChange={(e) => setMobileNumber(e.target.value)} placeholder="e.g. +91 98765 43210" className="w-full rounded-lg border border-slate-300 px-3 py-2" /></div>
-          <button type="submit" disabled={savingMobile || !mobileNumber.trim()} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60">{savingMobile ? 'Saving…' : 'Save mobile'}</button>
-          {mobileMessage && <p role="status" className="text-sm text-slate-700 sm:max-w-xs">{mobileMessage}</p>}
-        </form>
         <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-900">My Donations</h2>
           <div className="flex gap-2">
@@ -269,6 +244,14 @@ export default function DonorDashboard() {
             </button>
           </div>
         </div>
+
+        <nav aria-label="Donation views" className="mb-5 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+          {([
+            ['available', 'Available', statusCount('available')],
+            ['in-progress', 'In progress', inProgressCount],
+            ['history', 'Delivery history', statusCount('delivered')],
+          ] as const).map(([key, label, count]) => <button key={key} type="button" onClick={() => setDonationView(key)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${donationView === key ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>{label}<span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${donationView === key ? 'bg-white/20' : 'bg-slate-100 text-slate-600'}`}>{count}</span></button>)}
+        </nav>
 
         {showForm && (
           <div className="bg-white rounded-lg shadow-md p-6 mb-6">
@@ -410,8 +393,17 @@ export default function DonorDashboard() {
             <p className="text-gray-600">Share your extra food to help those in need</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {donations.map((donation) => (
+          <>
+          {(() => {
+            const filteredDonations = donations.filter((donation) => donationView === 'available'
+              ? donation.status === 'available'
+              : donationView === 'in-progress'
+                ? ['claimed', 'picked_up'].includes(donation.status)
+                : donation.status === 'delivered');
+            return filteredDonations.length === 0
+              ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center"><h3 className="font-semibold text-slate-900">No {donationView === 'history' ? 'completed deliveries' : donationView === 'in-progress' ? 'active donations' : 'available donations'} yet</h3><p className="mt-1 text-sm text-slate-500">Your donation activity will appear here as it moves through the handoff.</p></div>
+              : <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredDonations.map((donation) => (
               <div key={donation.id} className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow">
                 <div className="p-6">
                   <div className="flex justify-between items-start mb-3">
@@ -434,6 +426,7 @@ export default function DonorDashboard() {
                   <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} onRetry={donation.food_image && donation.image_assessment?.status === 'unavailable' ? () => reviewDonationPhoto(donation.id) : undefined} retrying={reviewingDonationId === donation.id} />
 
                   {donation.delivery_photo && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 p-3"><p className="mb-2 text-sm font-semibold text-green-900">Your donation was delivered</p><img src={donation.delivery_photo} alt={`Delivery confirmation for ${donation.title}`} className="h-44 w-full rounded-lg object-cover" /><p className="mt-2 text-xs text-green-800">Photo shared by the NGO as delivery confirmation.</p></div>}
+                  {donation.status === 'delivered' && <div className="mb-4 rounded-xl bg-emerald-50 px-4 py-3"><p className="text-sm font-bold text-emerald-900">Delivery complete</p><p className="mt-1 text-xs text-emerald-800">Completed {new Date(donation.updated_at).toLocaleString()}</p><p className="mt-2 text-xs leading-5 text-emerald-800">This offer is saved in your delivery history for transparency.</p></div>}
 
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2 text-gray-600">
@@ -473,7 +466,9 @@ export default function DonorDashboard() {
                 </div>
               </div>
             ))}
-          </div>
+          </div>;
+          })()}
+          </>
         )}
       </div>
 
