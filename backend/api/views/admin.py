@@ -4,7 +4,7 @@ from rest_framework.permissions import AllowAny
 from django.contrib.auth import authenticate
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from api.models import User, FoodDonation, Pickup, VolunteerProfile, AdminAuditLog
+from api.models import User, FoodDonation, Pickup, VolunteerProfile, AdminAuditLog, ProfileChangeRequest, Profile
 from api.serializers import FoodDonationSerializer
 from api.serializers.user_serializers import AdminUserSerializer
 from api.permissions import IsAdmin
@@ -15,6 +15,8 @@ from rest_framework.response import Response
 from api.models import NGOProfile
 from rest_framework.permissions import IsAdminUser
 from rest_framework import status
+from django.db import transaction
+from django.utils import timezone
 
 
 # ADMIN DASHBOARD STATS
@@ -200,6 +202,77 @@ class AdminAuditLogView(APIView):
             details=details,
         )
         return Response({"id": event.id, "created_at": event.created_at}, status=status.HTTP_201_CREATED)
+
+
+class AdminProfileChangeRequestsView(APIView):
+    permission_classes = [IsAdmin]
+
+    def get(self, request):
+        changes = ProfileChangeRequest.objects.select_related('user', 'user__profile').filter(status='pending')[:100]
+        return Response([{
+            'id': item.id,
+            'email': item.user.email,
+            'organization_name': item.user.profile.organization_name,
+            'current_data': {
+                'email': item.user.email,
+                'full_name': item.user.profile.full_name,
+                'phone': item.user.profile.phone,
+                'address': item.user.profile.address,
+                'organization_name': item.user.profile.organization_name,
+            },
+            'proposed_data': item.proposed_data,
+            'requested_at': item.requested_at,
+        } for item in changes])
+
+    @transaction.atomic
+    def post(self, request, request_id):
+        decision = request.data.get('decision')
+        if decision not in {'approved', 'rejected'}:
+            return Response({'error': "decision must be 'approved' or 'rejected'."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            change = ProfileChangeRequest.objects.select_for_update().select_related('user').get(pk=request_id)
+        except ProfileChangeRequest.DoesNotExist:
+            return Response({'error': 'Profile change request not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if change.status != 'pending':
+            return Response({'error': 'This profile change has already been reviewed.'}, status=status.HTTP_409_CONFLICT)
+
+        user = change.user
+        proposed = change.proposed_data
+        if decision == 'approved':
+            new_email = proposed.get('email')
+            if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+                return Response({'error': 'The requested email is already in use. Ask the NGO to submit a different email.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            profile, _ = Profile.objects.get_or_create(user=user)
+            for field in ('full_name', 'phone', 'address', 'organization_name'):
+                if field in proposed:
+                    setattr(profile, field, proposed[field])
+            profile.save()
+            if new_email:
+                user.email = new_email
+                user.save(update_fields=['email'])
+            if 'organization_name' in proposed:
+                ngo_profile = getattr(user, 'ngoprofile', None)
+                if ngo_profile:
+                    ngo_profile.organization_name = proposed['organization_name']
+                    ngo_profile.save(update_fields=['organization_name'])
+
+        change.status = decision
+        change.review_note = str(request.data.get('review_note', '')).strip()[:1000]
+        change.reviewed_by = request.user
+        change.reviewed_at = timezone.now()
+        change.save(update_fields=['status', 'review_note', 'reviewed_by', 'reviewed_at', 'updated_at'])
+        AdminAuditLog.objects.create(
+            actor=request.user,
+            actor_email=request.user.email,
+            action=f'profile_change_{decision}',
+            target_type='ngo_profile',
+            target_id=str(user.id),
+            target_label=user.profile.organization_name or user.email,
+            details=f'NGO profile change request #{change.id} {decision}.',
+        )
+        return Response({'id': change.id, 'status': change.status})
     
 
 @api_view(['GET'])

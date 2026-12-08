@@ -40,6 +40,28 @@ class Profile(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class ProfileChangeRequest(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='profile_change_requests')
+    proposed_data = models.JSONField(default=dict)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='pending')
+    review_note = models.TextField(blank=True)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    reviewed_at = models.DateTimeField(blank=True, null=True)
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, blank=True, null=True, related_name='reviewed_profile_changes'
+    )
+
+    class Meta:
+        ordering = ['-requested_at']
+
+
 # ==============================
 # FOOD DONATION
 # ==============================
