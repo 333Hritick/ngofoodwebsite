@@ -2,6 +2,9 @@ import base64
 import json
 import logging
 import mimetypes
+from urllib.parse import urlparse
+
+import requests
 
 from django.conf import settings
 from openai import OpenAI
@@ -18,7 +21,51 @@ def assess_food_image(image_file):
             "summary": "The photo was saved, but AI image review is not configured on the server.",
         }
 
-    mime_type, _ = mimetypes.guess_type(image_file.name)
+    image_name = str(image_file.name)
+    if image_name.startswith(('https://', 'http://')):
+        parsed_url = urlparse(image_name)
+        if parsed_url.scheme != 'https' or parsed_url.hostname != 'res.cloudinary.com':
+            return {
+                'status': 'unavailable',
+                'summary': 'The hosted photo source could not be verified for AI review.',
+            }
+        try:
+            with requests.get(image_name, stream=True, timeout=(3, 15)) as response:
+                response.raise_for_status()
+                mime_type = response.headers.get('Content-Type', '').split(';', 1)[0].lower()
+                if mime_type not in {'image/jpeg', 'image/png', 'image/webp', 'image/gif'}:
+                    mime_type, _ = mimetypes.guess_type(parsed_url.path)
+                chunks = []
+                total_bytes = 0
+                for chunk in response.iter_content(chunk_size=65536):
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if total_bytes > 5 * 1024 * 1024:
+                        return {
+                            'status': 'unavailable',
+                            'summary': 'The hosted photo is too large for AI review.',
+                        }
+                    chunks.append(chunk)
+                image_bytes = b''.join(chunks)
+        except Exception:
+            logger.exception('Could not retrieve hosted food image for review')
+            return {
+                'status': 'unavailable',
+                'summary': 'The food photo is saved, but could not be retrieved for AI review.',
+            }
+    else:
+        mime_type, _ = mimetypes.guess_type(image_name)
+        try:
+            with image_file.open('rb') as photo:
+                image_bytes = photo.read()
+        except Exception:
+            logger.exception('Could not read uploaded food image for review')
+            return {
+                'status': 'unavailable',
+                'summary': 'The photo was saved, but could not be opened for AI review.',
+            }
+
     if mime_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
         return {
             "status": "unavailable",
@@ -26,8 +73,7 @@ def assess_food_image(image_file):
         }
 
     try:
-        with image_file.open("rb") as photo:
-            encoded_image = base64.b64encode(photo.read()).decode("ascii")
+        encoded_image = base64.b64encode(image_bytes).decode("ascii")
 
         response = OpenAI(api_key=settings.OPENAI_API_KEY).chat.completions.create(
             model="gpt-4.1-mini",

@@ -92,7 +92,7 @@ class FoodDonation(models.Model):
     pickup_address = models.TextField()
     pickup_latitude = models.DecimalField(max_digits=9, decimal_places=6, blank=True, null=True)
     pickup_longitude = models.DecimalField(max_digits=9, decimal_places=6, blank=True, null=True)
-    food_image = models.FileField(upload_to="food_images/", blank=True, null=True)
+    food_image = models.FileField(upload_to="food_images/", blank=True, null=True, max_length=1000)
     image_assessment = models.JSONField(blank=True, null=True)
 
     otp_code = models.CharField(max_length=6, blank=True, null=True)

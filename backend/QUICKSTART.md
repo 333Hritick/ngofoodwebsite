@@ -10,7 +10,7 @@ Set `OPENAI_API_KEY` in the backend's environment (Render: **Environment** → a
 
 Pickup claims use an in-app six-digit code and do not require an SMS provider or paid account. When an NGO claims a donation, the code appears only in that donor's dashboard. The donor shares it with the NGO at the handoff; the NGO must enter it before the donation can move to `picked_up`. The code is not returned to NGO or admin accounts.
 
-### Delivery photo storage
+### Durable food and delivery photo storage
 
 Render does not retain files written to its local filesystem across restarts, and this app does not serve local media files in production. Durable delivery photos require Cloudinary storage:
 
@@ -19,7 +19,7 @@ Render does not retain files written to its local filesystem across restarts, an
 3. Set the key to `CLOUDINARY_URL` and paste the full Cloudinary URL as its value. Do not add this variable to Vercel and do not commit it to Git.
 4. Save the environment change and redeploy/restart the backend. Retry the delivery photo upload after the service is live.
 
-Until this is configured, the API intentionally refuses to mark a delivery complete without saving its proof photo. Photos stored on Render's temporary disk before Cloudinary was configured may be lost and need to be uploaded again.
+Until this is configured, the API refuses new donor food-photo uploads and won't mark a delivery complete without saving its proof photo. After configuration, post new donations and retry delivery photos. Older images stored on Render's temporary disk may be lost and need to be uploaded again.
 
 For local development, copy `foodfrontend/.env.example` to `foodfrontend/.env.local` to point the frontend at the local Django server. Vite reads the API URL when it starts, so restart the frontend after changing it. Production frontend builds must use their intended `VITE_API_BASE_URL`.
 

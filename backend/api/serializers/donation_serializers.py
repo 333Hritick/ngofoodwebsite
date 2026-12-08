@@ -9,12 +9,21 @@ MAX_FOOD_IMAGE_SIZE = 5 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
+class DurableImageField(serializers.FileField):
+    """Accept uploaded files and serialize remote storage URLs without local media prefixes."""
+
+    def to_representation(self, value):
+        request = self.context.get('request')
+        return media_url(value, request)
+
+
 class FoodDonationSerializer(serializers.ModelSerializer):
     donor_name = serializers.SerializerMethodField()
     donor_email = serializers.SerializerMethodField()
     donor_phone = serializers.SerializerMethodField()
     donor_address = serializers.SerializerMethodField()
     delivery_photo = serializers.SerializerMethodField()
+    food_image = DurableImageField(required=False, allow_null=True)
     otp_code = serializers.SerializerMethodField()
     distance_km = serializers.SerializerMethodField()
     pickup_latitude = serializers.DecimalField(max_digits=9, decimal_places=6, required=False, allow_null=True, write_only=True)

@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.generics import ListAPIView
+from rest_framework.exceptions import APIException
 from django.db.models import Q
 from django.utils import timezone
 
@@ -10,6 +11,20 @@ from api.models import FoodDonation
 from api.serializers import FoodDonationSerializer
 from api.permissions import IsDonor, IsNGO, IsOwnerOrReadOnly
 from api.services.food_image_assessment import assess_food_image
+from api.services.media_storage import upload_image, MediaStorageError
+import os
+
+
+class DonationImageStorageError(APIException):
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_detail = 'The food photo could not be saved to cloud storage.'
+    default_code = 'food_image_storage_failed'
+
+
+class DonationImageStorageUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = 'Food photo storage is not configured on the server.'
+    default_code = 'food_image_storage_not_configured'
 
 
 class FoodDonationViewSet(viewsets.ModelViewSet):
@@ -85,10 +100,26 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
 
     # ✅ Auto assign donor
     def perform_create(self, serializer):
-        donation = serializer.save(donor=self.request.user)
-        if donation.food_image:
-            donation.image_assessment = assess_food_image(donation.food_image)
-            donation.save(update_fields=["image_assessment", "updated_at"])
+        uploaded_image = serializer.validated_data.get('food_image')
+        save_kwargs = {}
+        if uploaded_image:
+            try:
+                cloud_url = upload_image(uploaded_image, 'ngofoodwebsite/food_images')
+            except MediaStorageError as exc:
+                raise DonationImageStorageError(str(exc)) from exc
+
+            if not cloud_url and (os.getenv('RENDER_SERVICE_ID') or os.getenv('RENDER')):
+                raise DonationImageStorageUnavailable(
+                    detail='Food photo storage is not configured. Add CLOUDINARY_URL to the backend service and redeploy before posting a photo.',
+                    code='food_image_storage_not_configured',
+                )
+            if cloud_url:
+                save_kwargs['food_image'] = cloud_url
+
+            uploaded_image.seek(0)
+            save_kwargs['image_assessment'] = assess_food_image(uploaded_image)
+
+        serializer.save(donor=self.request.user, **save_kwargs)
 
     @action(detail=True, methods=['post'], permission_classes=[IsDonor], url_path='review-image')
     def review_image(self, request, pk=None):
