@@ -12,6 +12,7 @@ export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusMod
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   useEffect(() => {
     if (!photo) { setPreview(null); return; }
@@ -24,6 +25,7 @@ export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusMod
     e.preventDefault();
     if (!photo) return;
     setSubmitting(true);
+    setSubmitError('');
 
     try {
       const payload = new FormData();
@@ -36,7 +38,15 @@ export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusMod
       onClose();
     } catch (error: any) {
       console.error('Error updating status:', error);
-      alert(error.response?.data?.error || 'Failed to update status');
+      const status = error.response?.status;
+      const detail = error.response?.data?.error || error.response?.data?.detail;
+      setSubmitError(status === 503
+        ? 'Photo storage is not configured on Render. Add CLOUDINARY_URL to the backend service Environment, save, and redeploy the backend. Your delivery has not been marked complete.'
+        : status === 502
+          ? detail || 'The backend reached Cloudinary but the upload failed. Check CLOUDINARY_URL and the latest Render backend logs.'
+          : detail || (status
+            ? `The backend could not update this delivery (HTTP ${status}). Your delivery has not been marked complete.`
+            : 'Could not reach the backend. Check your connection and retry; the delivery has not been marked complete.'));
     } finally {
       setSubmitting(false);
     }
@@ -92,6 +102,8 @@ export default function UpdateStatusModal({ pickupId, onClose }: UpdateStatusMod
               }} className="block w-full text-sm" />
               {preview && <img src={preview} alt="Delivery proof preview" className="mt-3 h-40 w-full rounded-lg object-cover" />}
             </div>
+
+            {submitError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-900">{submitError}</p>}
 
             <div className="flex gap-3">
               <button
