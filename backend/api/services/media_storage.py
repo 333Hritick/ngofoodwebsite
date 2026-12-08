@@ -10,8 +10,11 @@ class MediaStorageError(Exception):
 
 def upload_image(file_obj, folder):
     """Upload a Django file object to Cloudinary and return its durable URL."""
-    if not os.getenv('CLOUDINARY_URL'):
+    cloudinary_url = (os.getenv('CLOUDINARY_URL') or '').strip().strip('"').strip("'")
+    if not cloudinary_url:
         return None
+    if not cloudinary_url.startswith('cloudinary://') or '@' not in cloudinary_url:
+        raise MediaStorageError('CLOUDINARY_URL must be the complete Cloudinary API URL copied from Cloudinary Console.')
 
     file_obj.seek(0)
     try:
@@ -20,7 +23,7 @@ def upload_image(file_obj, folder):
         result = uploader.upload(file_obj, folder=folder, resource_type='image')
     except Exception as exc:
         logger.exception('Cloud image upload failed')
-        raise MediaStorageError('The image could not be saved to cloud storage.') from exc
+        raise MediaStorageError('Cloudinary rejected the photo upload. Verify CLOUDINARY_URL in Render and check the latest backend logs.') from exc
 
     secure_url = result.get('secure_url')
     if not secure_url:

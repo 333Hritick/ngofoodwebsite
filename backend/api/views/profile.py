@@ -12,6 +12,16 @@ from api.models import Profile, ProfileChangeRequest
 def profile_payload(user):
     data = UserSerializer(user).data
     if user.role == 'ngo':
+        ngo_profile = getattr(user, 'ngoprofile', None)
+        if ngo_profile:
+            data['ngo_details'] = {
+                'organization_name': ngo_profile.organization_name,
+                'registration_number': ngo_profile.ngo_registration_number,
+                'verification_status': ngo_profile.status,
+                'is_verified': ngo_profile.is_verified,
+            }
+            if not data['profile'].get('organization_name'):
+                data['profile']['organization_name'] = ngo_profile.organization_name
         pending = ProfileChangeRequest.objects.filter(user=user, status='pending').first()
         data['pending_profile_change'] = ({
             'id': pending.id,

@@ -12,7 +12,14 @@ Pickup claims use an in-app six-digit code and do not require an SMS provider or
 
 ### Delivery photo storage
 
-Render does not retain files written to its local filesystem across restarts, and this app does not serve local media files in production. For durable delivery photos, create a Cloudinary account and set `CLOUDINARY_URL` on the backend to the connection URL from the Cloudinary Console. The Free plan is $0 with no credit card required, within its monthly quota ([Cloudinary pricing](https://cloudinary.com/pricing)). After deploying, upload a new delivery photo; images uploaded before Cloudinary was configured may need to be uploaded again.
+Render does not retain files written to its local filesystem across restarts, and this app does not serve local media files in production. Durable delivery photos require Cloudinary storage:
+
+1. In Cloudinary Console, copy the account's API environment variable (it begins with `cloudinary://`). Keep it private.
+2. In Render, open the **backend web service → Environment → Add Environment Variable**.
+3. Set the key to `CLOUDINARY_URL` and paste the full Cloudinary URL as its value. Do not add this variable to Vercel and do not commit it to Git.
+4. Save the environment change and redeploy/restart the backend. Retry the delivery photo upload after the service is live.
+
+Until this is configured, the API intentionally refuses to mark a delivery complete without saving its proof photo. Photos stored on Render's temporary disk before Cloudinary was configured may be lost and need to be uploaded again.
 
 For local development, copy `foodfrontend/.env.example` to `foodfrontend/.env.local` to point the frontend at the local Django server. Vite reads the API URL when it starts, so restart the frontend after changing it. Production frontend builds must use their intended `VITE_API_BASE_URL`.
 
