@@ -8,7 +8,8 @@ from api.views import (
     TrackingUpdateView, UpdateStatusView,
     AdminStatsView, AdminUsersView, AdminDonationsView
 )
-from api.views.pickups import VerifyDonationOTPView
+from api.views.pickups import VerifyDonationOTPView, AvailableVolunteersView
+from api.views.ngo_preferences import NGOPreferencesView
 from api.views.admin import AdminLoginView, UpdateVolunteerStatus, reject_ngo
 from api.admin import AIVerifyNGOView
 from api.views.admin import AdminPickupsView, AdminAuditLogView, AdminProfileChangeRequestsView
@@ -36,6 +37,8 @@ urlpatterns = [
     # Pickup endpoints
     path('pickups/claim/', ClaimDonationView.as_view(), name='claim_donation'),
     path("pickups/verify-otp/", VerifyDonationOTPView.as_view()),
+    path('volunteers/available/', AvailableVolunteersView.as_view(), name='available_volunteers'),
+    path('ngo/preferences/', NGOPreferencesView.as_view(), name='ngo_preferences'),
     
     # Tracking endpoints
     path('tracking/<int:donation_id>', TrackingUpdateView.as_view(), name='tracking_updates'),

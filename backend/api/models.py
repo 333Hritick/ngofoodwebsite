@@ -75,6 +75,14 @@ class FoodDonation(models.Model):
         ('other', 'Other'),
     ]
 
+    STORAGE_CONDITION_CHOICES = [
+        ('ambient', 'Room temperature'),
+        ('refrigerated', 'Refrigerated'),
+        ('frozen', 'Frozen'),
+        ('hot_held', 'Kept hot'),
+        ('unknown', 'Not specified'),
+    ]
+
     STATUS_CHOICES = [
         ('available', 'Available'),
         ('claimed', 'Claimed'),
@@ -89,6 +97,11 @@ class FoodDonation(models.Model):
     quantity = models.CharField(max_length=100)
     food_type = models.CharField(max_length=20, choices=FOOD_TYPE_CHOICES, default='cooked')
     expiry_time = models.DateTimeField()
+    prepared_at = models.DateTimeField(blank=True, null=True)
+    storage_condition = models.CharField(max_length=20, choices=STORAGE_CONDITION_CHOICES, default='unknown')
+    allergen_info = models.TextField(blank=True)
+    handling_confirmed = models.BooleanField(default=False)
+    estimated_servings = models.PositiveIntegerField(blank=True, null=True)
     pickup_address = models.TextField()
     pickup_latitude = models.DecimalField(max_digits=9, decimal_places=6, blank=True, null=True)
     pickup_longitude = models.DecimalField(max_digits=9, decimal_places=6, blank=True, null=True)
@@ -117,6 +130,9 @@ class Pickup(models.Model):
     donation = models.OneToOneField(FoodDonation, on_delete=models.CASCADE, related_name='pickup')
     ngo = models.ForeignKey(User, on_delete=models.CASCADE, related_name='pickups')
     delivery_photo = models.FileField(upload_to='delivery_photos/', blank=True, null=True, max_length=1000)
+    assigned_volunteer = models.ForeignKey(
+        'api.VolunteerProfile', on_delete=models.SET_NULL, blank=True, null=True, related_name='pickups'
+    )
     claimed_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -152,6 +168,8 @@ class NGOProfile(models.Model):
     ai_trust_score = models.IntegerField(default=0)
     ai_verified = models.BooleanField(default=False)
     ai_analysis = models.TextField(blank=True, null=True)
+    preferred_food_types = models.JSONField(default=list, blank=True)
+    max_meals_per_pickup = models.PositiveIntegerField(blank=True, null=True)
 
 
 # ==============================

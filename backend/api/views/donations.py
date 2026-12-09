@@ -81,7 +81,27 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
             context={**self.get_serializer_context(), 'match_origin': (latitude, longitude)},
         )
         results = list(serializer.data)
+        ngo_profile = getattr(request.user, 'ngoprofile', None)
+        preferred_types = set(ngo_profile.preferred_food_types or []) if ngo_profile else set()
+        max_meals = ngo_profile.max_meals_per_pickup if ngo_profile else None
+        for donation in results:
+            food_match = not preferred_types or donation['food_type'] in preferred_types
+            servings = donation.get('estimated_servings')
+            capacity_match = max_meals is None or servings is None or servings <= max_meals
+            donation['matches_food_needs'] = food_match
+            donation['within_capacity'] = capacity_match if servings is not None else None
+            donation['match_reasons'] = [
+                reason for condition, reason in (
+                    (food_match and bool(preferred_types), 'Matches your preferred food types'),
+                    (max_meals is not None and servings is not None and capacity_match, 'Fits your serving capacity'),
+                    (servings is None and max_meals is not None, 'Serving estimate not provided; check capacity'),
+                    (not food_match, 'Outside your preferred food types'),
+                    (not capacity_match, 'Above your stated serving capacity'),
+                ) if condition
+            ]
         results.sort(key=lambda donation: (
+            not donation['matches_food_needs'],
+            donation['within_capacity'] is False,
             donation['distance_km'] is None,
             donation['distance_km'] if donation['distance_km'] is not None else float('inf'),
             donation['expiry_time'],

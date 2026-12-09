@@ -2,9 +2,10 @@ from rest_framework import viewsets, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.decorators import action
 from django.db import transaction
 
-from api.models import Pickup, FoodDonation, TrackingUpdate
+from api.models import Pickup, FoodDonation, TrackingUpdate, VolunteerProfile
 from api.serializers import PickupSerializer
 from api.permissions import IsNGO
 
@@ -47,6 +48,61 @@ class PickupViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_serializer_context(self):
         return {"request": self.request}
+
+    @action(detail=True, methods=['post'], permission_classes=[IsNGO], url_path='assign-volunteer')
+    @transaction.atomic
+    def assign_volunteer(self, request, pk=None):
+        pickup = self.get_object()
+        if pickup.donation.status not in {'claimed', 'picked_up'}:
+            return Response({'error': 'Volunteers can only be assigned to pickups in progress.'}, status=status.HTTP_400_BAD_REQUEST)
+        volunteer_id = request.data.get('volunteer_id')
+        if not volunteer_id:
+            if pickup.assigned_volunteer_id is None:
+                return Response(PickupSerializer(pickup, context={'request': request}).data)
+            pickup.assigned_volunteer = None
+            pickup.save(update_fields=['assigned_volunteer'])
+            TrackingUpdate.objects.create(
+                pickup=pickup, status='volunteer_unassigned', message='Volunteer assignment removed.', created_by=request.user
+            )
+        else:
+            try:
+                volunteer = VolunteerProfile.objects.select_for_update().get(
+                    pk=volunteer_id, is_volunteer=True, volunteer_status='approved', user__is_active=True
+                )
+            except VolunteerProfile.DoesNotExist:
+                return Response({'error': 'Choose an approved volunteer.'}, status=status.HTTP_400_BAD_REQUEST)
+            if pickup.assigned_volunteer_id == volunteer.id:
+                return Response(PickupSerializer(pickup, context={'request': request}).data)
+            if Pickup.objects.filter(
+                assigned_volunteer=volunteer,
+                donation__status__in=['claimed', 'picked_up'],
+            ).exclude(pk=pickup.pk).exists():
+                return Response({'error': 'This volunteer already has an active pickup assignment.'}, status=status.HTTP_409_CONFLICT)
+            pickup.assigned_volunteer = volunteer
+            pickup.save(update_fields=['assigned_volunteer'])
+            TrackingUpdate.objects.create(
+                pickup=pickup,
+                status='volunteer_assigned',
+                message=f'Pickup assigned to volunteer {volunteer.name or volunteer.email}.',
+                created_by=request.user,
+            )
+        return Response(PickupSerializer(pickup, context={'request': request}).data)
+
+
+class AvailableVolunteersView(APIView):
+    permission_classes = [IsNGO]
+
+    def get(self, request):
+        volunteers = VolunteerProfile.objects.filter(
+            is_volunteer=True, volunteer_status='approved'
+        ).select_related('user').order_by('name', 'email')
+        return Response([{
+            'id': volunteer.id,
+            'name': volunteer.name or volunteer.email,
+            'phone': volunteer.phone,
+            'city': volunteer.city,
+            'availability': volunteer.availability,
+        } for volunteer in volunteers])
 
 
 # =========================

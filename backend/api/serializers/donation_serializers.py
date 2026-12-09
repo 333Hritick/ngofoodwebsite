@@ -1,5 +1,6 @@
 import math
 
+from django.utils import timezone
 from rest_framework import serializers
 from api.models import FoodDonation
 from api.services.media_storage import media_url
@@ -35,14 +36,38 @@ class FoodDonationSerializer(serializers.ModelSerializer):
         read_only_fields = ["donor", "image_assessment", "otp_verified", "status"]
 
     def validate(self, attrs):
+        prepared_at = attrs.get('prepared_at', getattr(self.instance, 'prepared_at', None))
+        expiry_time = attrs.get('expiry_time', getattr(self.instance, 'expiry_time', None))
+        storage_condition = attrs.get('storage_condition', getattr(self.instance, 'storage_condition', 'unknown'))
+        allergen_info = attrs.get('allergen_info', getattr(self.instance, 'allergen_info', ''))
+        handling_confirmed = attrs.get('handling_confirmed', getattr(self.instance, 'handling_confirmed', False))
+        errors = {}
+
+        if self.instance is None:
+            if prepared_at is None:
+                errors['prepared_at'] = 'Enter when the food was prepared or packaged.'
+            if storage_condition == 'unknown':
+                errors['storage_condition'] = 'Select how the food has been stored.'
+            if not str(allergen_info or '').strip():
+                errors['allergen_info'] = "List known allergens, or enter 'None known' or 'Unknown'."
+            if not handling_confirmed:
+                errors['handling_confirmed'] = 'Confirm the food handling details before posting.'
+
+        if prepared_at and prepared_at > timezone.now():
+            errors['prepared_at'] = 'Preparation time cannot be in the future.'
+        if prepared_at and expiry_time and prepared_at >= expiry_time:
+            errors['prepared_at'] = 'Preparation time must be earlier than the best-before time.'
+
         latitude = attrs.get('pickup_latitude', getattr(self.instance, 'pickup_latitude', None))
         longitude = attrs.get('pickup_longitude', getattr(self.instance, 'pickup_longitude', None))
         if (latitude is None) != (longitude is None):
-            raise serializers.ValidationError('Pickup latitude and longitude must be provided together.')
+            errors['pickup_latitude'] = 'Pickup latitude and longitude must be provided together.'
         if latitude is not None and not -90 <= float(latitude) <= 90:
-            raise serializers.ValidationError({'pickup_latitude': 'Latitude must be between -90 and 90.'})
+            errors['pickup_latitude'] = 'Latitude must be between -90 and 90.'
         if longitude is not None and not -180 <= float(longitude) <= 180:
-            raise serializers.ValidationError({'pickup_longitude': 'Longitude must be between -180 and 180.'})
+            errors['pickup_longitude'] = 'Longitude must be between -180 and 180.'
+        if errors:
+            raise serializers.ValidationError(errors)
         return attrs
 
     def validate_food_image(self, uploaded_file):

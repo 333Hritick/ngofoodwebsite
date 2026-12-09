@@ -10,10 +10,23 @@ class PickupSerializer(serializers.ModelSerializer):
     status = serializers.CharField(source='donation.status', read_only=True)
     ngo_name = serializers.SerializerMethodField()
     delivery_photo = serializers.SerializerMethodField()
+    assigned_volunteer = serializers.SerializerMethodField()
 
     class Meta:
         model = Pickup
-        fields = ['id', 'donation', 'donor_name','ngo_name', 'status', 'claimed_at', 'delivery_photo']
+        fields = ['id', 'donation', 'donor_name','ngo_name', 'status', 'claimed_at', 'delivery_photo', 'assigned_volunteer']
+
+    def get_assigned_volunteer(self, obj):
+        volunteer = obj.assigned_volunteer
+        if not volunteer:
+            return None
+        return {
+            'id': volunteer.id,
+            'name': volunteer.name or volunteer.user.email,
+            'phone': volunteer.phone,
+            'city': volunteer.city,
+            'availability': volunteer.availability,
+        }
 
     def get_delivery_photo(self, obj):
         request = self.context.get('request')
