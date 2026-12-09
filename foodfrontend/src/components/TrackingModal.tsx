@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../lib/api';
-import { X, CheckCircle, Truck, Package, Users } from 'lucide-react';
+import { X, CheckCircle, Truck, Package, Users, Clock3 } from 'lucide-react';
 
 interface TrackingUpdate {
   id: number;
@@ -52,7 +52,7 @@ export default function TrackingModal({ donationId, onClose }: TrackingModalProp
       case 'delivered':
         return <Users className="text-green-600" size={24} />;
       default:
-        return null;
+        return <Clock3 className="text-violet-600" size={24} />;
     }
   };
 

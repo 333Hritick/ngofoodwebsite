@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
-import { Plus, Package, Clock, MapPin, Trash2, Eye, CheckCircle2, Clock3, UtensilsCrossed, RefreshCw } from 'lucide-react';
+import { Plus, Package, Clock, MapPin, Trash2, Eye, CheckCircle2, Clock3, UtensilsCrossed, RefreshCw, Users } from 'lucide-react';
 import TrackingModal from './TrackingModal';
 import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
@@ -15,7 +15,12 @@ interface FoodDonation {
   title: string;
   description: string;
   quantity: string;
+  estimated_servings?: number | null;
   food_type: string;
+  prepared_at: string | null;
+  storage_condition: string;
+  allergen_info: string;
+  handling_confirmed: boolean;
   expiry_time: string;
   pickup_address: string;
   pickup_latitude?: number | null;
@@ -47,7 +52,12 @@ export default function DonorDashboard() {
     title: '',
     description: '',
     quantity: '',
+    estimated_servings: '',
     food_type: 'cooked' as const,
+    prepared_at: '',
+    storage_condition: '',
+    allergen_info: '',
+    handling_confirmed: false,
     expiry_time: '',
     pickup_address: '',
   });
@@ -87,7 +97,12 @@ export default function DonorDashboard() {
     payload.append('title', formData.title);
     payload.append('description', formData.description);
     payload.append('quantity', formData.quantity);
+    if (formData.estimated_servings) payload.append('estimated_servings', formData.estimated_servings);
     payload.append('food_type', formData.food_type);
+    payload.append('prepared_at', new Date(formData.prepared_at).toISOString());
+    payload.append('storage_condition', formData.storage_condition);
+    payload.append('allergen_info', formData.allergen_info);
+    payload.append('handling_confirmed', String(formData.handling_confirmed));
     payload.append('expiry_time', new Date(formData.expiry_time).toISOString());
     payload.append('pickup_address', formData.pickup_address);
     if (pickupLocation) {
@@ -100,7 +115,12 @@ export default function DonorDashboard() {
       title: '',
       description: '',
       quantity: '',
+      estimated_servings: '',
       food_type: 'cooked',
+      prepared_at: '',
+      storage_condition: '',
+      allergen_info: '',
+      handling_confirmed: false,
       expiry_time: '',
       pickup_address: '',
     });
@@ -302,6 +322,10 @@ export default function DonorDashboard() {
                     placeholder="e.g., Serves 10 people"
                   />
                 </div>
+                <div>
+                  <label htmlFor="estimated-servings" className="mb-1 block text-sm font-medium text-gray-700">Estimated servings <span className="font-normal text-gray-500">(for matching)</span></label>
+                  <input id="estimated-servings" type="number" min="1" value={formData.estimated_servings} onChange={(e) => setFormData({ ...formData, estimated_servings: e.target.value })} className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:ring-2 focus:ring-green-500" placeholder="Optional number of people" />
+                </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -315,7 +339,27 @@ export default function DonorDashboard() {
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
                   />
                 </div>
+                <div>
+                  <label htmlFor="prepared-at" className="mb-1 block text-sm font-medium text-gray-700">Prepared or packaged at</label>
+                  <input id="prepared-at" type="datetime-local" required value={formData.prepared_at} onChange={(e) => setFormData({ ...formData, prepared_at: e.target.value })} className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:border-transparent focus:ring-2 focus:ring-green-500" />
+                </div>
+                <div>
+                  <label htmlFor="storage-condition" className="mb-1 block text-sm font-medium text-gray-700">How has it been stored?</label>
+                  <select id="storage-condition" required value={formData.storage_condition} onChange={(e) => setFormData({ ...formData, storage_condition: e.target.value })} className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 focus:ring-2 focus:ring-green-500">
+                    <option value="">Select storage condition</option><option value="ambient">Room temperature</option><option value="refrigerated">Refrigerated</option><option value="frozen">Frozen</option><option value="hot_held">Kept hot</option>
+                  </select>
+                </div>
               </div>
+
+              <div>
+                <label htmlFor="allergen-info" className="mb-1 block text-sm font-medium text-gray-700">Allergen information</label>
+                <input id="allergen-info" required value={formData.allergen_info} onChange={(e) => setFormData({ ...formData, allergen_info: e.target.value })} className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:ring-2 focus:ring-green-500" placeholder="List known allergens, or write ‘None known’ or ‘Unknown’" />
+              </div>
+
+              <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <input type="checkbox" required checked={formData.handling_confirmed} onChange={(e) => setFormData({ ...formData, handling_confirmed: e.target.checked })} className="mt-1 h-4 w-4 accent-green-700" />
+                <span><strong>I confirm these details are accurate.</strong> I have described how the food was prepared or packaged and stored. This checklist shares information; it does not certify food safety.</span>
+              </label>
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -433,10 +477,14 @@ export default function DonorDashboard() {
                       <Package size={16} />
                       <span>{donation.quantity}</span>
                     </div>
+                    {donation.estimated_servings && <div className="flex items-center gap-2 text-gray-600"><Users size={16} /><span>About {donation.estimated_servings} servings</span></div>}
                     <div className="flex items-center gap-2 text-gray-600">
                       <Clock size={16} />
                       <span>{new Date(donation.expiry_time).toLocaleString()}</span>
                     </div>
+                    {donation.prepared_at && <div className="flex items-center gap-2 text-gray-600"><Clock3 size={16} /><span>Prepared {new Date(donation.prepared_at).toLocaleString()}</span></div>}
+                    <div className="text-gray-600"><span className="font-semibold">Storage:</span> {donation.storage_condition?.replace(/_/g, ' ') || 'Not provided'}</div>
+                    <div className="text-gray-600"><span className="font-semibold">Allergens:</span> {donation.allergen_info || 'Not provided'}</div>
                     <div className="flex items-center gap-2 text-gray-600">
                       <MapPin size={16} />
                       <span className="line-clamp-1">{donation.pickup_address}</span>

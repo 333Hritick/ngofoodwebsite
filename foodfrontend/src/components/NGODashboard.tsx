@@ -17,6 +17,14 @@ interface FoodDonation {
   description: string;
   status: DonationStatus;
   updated_at?: string;
+  prepared_at?: string | null;
+  storage_condition?: string;
+  allergen_info?: string;
+  handling_confirmed?: boolean;
+  estimated_servings?: number | null;
+  matches_food_needs?: boolean;
+  within_capacity?: boolean | null;
+  match_reasons?: string[];
   donor_name?: string;
   donor_phone?: string;
   donor_address?: string;
@@ -34,6 +42,15 @@ interface Pickup {
   ngo_email: string;
   claimed_at: string;
   delivery_photo?: string | null;
+  assigned_volunteer?: Volunteer | null;
+}
+
+interface Volunteer {
+  id: number;
+  name: string;
+  phone?: string;
+  city?: string;
+  availability?: string;
 }
 
 export default function NGODashboard() {
@@ -41,6 +58,10 @@ export default function NGODashboard() {
 
   const [availableDonations, setAvailableDonations] = useState<FoodDonation[]>([]);
   const [myPickups, setMyPickups] = useState<Pickup[]>([]);
+  const [volunteers, setVolunteers] = useState<Volunteer[]>([]);
+  const [assigningPickupId, setAssigningPickupId] = useState<number | null>(null);
+  const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentErrorPickupId, setAssignmentErrorPickupId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'available' | 'in-progress' | 'history'>('available');
   const [selectedDonation, setSelectedDonation] = useState<number | null>(null);
   const [selectedPickup, setSelectedPickup] = useState<number | null>(null);
@@ -49,13 +70,17 @@ export default function NGODashboard() {
   const [radiusKm, setRadiusKm] = useState('any');
   const [locating, setLocating] = useState(false);
   const [locationMessage, setLocationMessage] = useState('');
+  const [preferredFoodTypes, setPreferredFoodTypes] = useState<string[]>([]);
+  const [maxMeals, setMaxMeals] = useState('');
+  const [savingNeeds, setSavingNeeds] = useState(false);
+  const [needsMessage, setNeedsMessage] = useState('');
 
   useEffect(() => {
     loadData();
   }, []);
 
   const loadData = async () => {
-    await Promise.all([loadAvailableDonations(), loadMyPickups()]);
+    await Promise.all([loadAvailableDonations(), loadMyPickups(), loadAvailableVolunteers(), loadNGOPreferences()]);
   };
 const loadAvailableDonations = async () => {
   try {
@@ -121,6 +146,65 @@ const loadAvailableDonations = async () => {
       setMyPickups(res.data.results || res.data);
     } catch (error) {
       console.error(error);
+    }
+  };
+
+  const loadAvailableVolunteers = async () => {
+    try {
+      const res = await api.get('/volunteers/available/');
+      setVolunteers(res.data.results || res.data || []);
+    } catch (error) {
+      console.error('Could not load approved volunteers:', error);
+    }
+  };
+
+  const loadNGOPreferences = async () => {
+    try {
+      const res = await api.get('/ngo/preferences/');
+      setPreferredFoodTypes(res.data.preferred_food_types || []);
+      setMaxMeals(res.data.max_meals_per_pickup ? String(res.data.max_meals_per_pickup) : '');
+    } catch (error) {
+      console.error('Could not load NGO matching preferences:', error);
+    }
+  };
+
+  const saveNGOPreferences = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSavingNeeds(true);
+    setNeedsMessage('');
+    try {
+      const res = await api.patch('/ngo/preferences/', {
+        preferred_food_types: preferredFoodTypes,
+        max_meals_per_pickup: maxMeals ? Number(maxMeals) : null,
+      });
+      setPreferredFoodTypes(res.data.preferred_food_types || []);
+      setNeedsMessage('Matching preferences saved. Run nearby search again to re-rank offers.');
+    } catch (error: any) {
+      const data = error.response?.data;
+      setNeedsMessage(data?.max_meals_per_pickup || data?.preferred_food_types || data?.error || 'Could not save matching preferences.');
+    } finally {
+      setSavingNeeds(false);
+    }
+  };
+
+  const togglePreferredFood = (foodType: string) => setPreferredFoodTypes((current) => current.includes(foodType)
+    ? current.filter((item) => item !== foodType)
+    : [...current, foodType]);
+
+  const assignVolunteer = async (pickupId: number, volunteerId: string) => {
+    setAssigningPickupId(pickupId);
+    setAssignmentError('');
+    try {
+      const response = await api.post(`/pickups/${pickupId}/assign-volunteer/`, { volunteer_id: volunteerId || null });
+      setMyPickups((current) => current.map((pickup) => pickup.id === pickupId ? response.data : pickup));
+      setAssignmentError('');
+      setAssignmentErrorPickupId(null);
+    } catch (error: any) {
+      setAssignmentError(error.response?.data?.error || 'Could not update the volunteer assignment.');
+      setAssignmentErrorPickupId(pickupId);
+      void loadMyPickups();
+    } finally {
+      setAssigningPickupId(null);
     }
   };
 
@@ -252,6 +336,12 @@ const loadAvailableDonations = async () => {
           </div>
           {locationMessage && <p role="status" className="mt-3 basis-full text-sm text-slate-600 sm:mt-2">{locationMessage}</p>}
         </section>
+        <form onSubmit={saveNGOPreferences} className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900">Set your food needs and capacity</h3><p className="mt-1 text-sm text-slate-600">Nearby search ranks offers that fit these preferences higher. Offers are not hidden when they differ.</p></div><button type="submit" disabled={savingNeeds} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60">{savingNeeds ? 'Saving…' : 'Save matching preferences'}</button></div>
+          <div className="mt-4 flex flex-wrap gap-2">{[['cooked', 'Cooked'], ['packaged', 'Packaged'], ['fresh_produce', 'Fresh produce'], ['baked', 'Baked goods'], ['other', 'Other']].map(([value, label]) => <label key={value} className={`cursor-pointer rounded-full border px-3 py-2 text-sm font-medium ${preferredFoodTypes.includes(value) ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}><input type="checkbox" checked={preferredFoodTypes.includes(value)} onChange={() => togglePreferredFood(value)} className="sr-only" />{label}</label>)}</div>
+          <div className="mt-4 flex flex-col gap-2 sm:max-w-sm"><label htmlFor="ngo-meal-capacity" className="text-sm font-semibold text-slate-700">Maximum servings per pickup <span className="font-normal text-slate-500">(optional)</span></label><input id="ngo-meal-capacity" type="number" min="1" max="100000" value={maxMeals} onChange={(e) => setMaxMeals(e.target.value)} placeholder="No limit set" className="rounded-lg border border-slate-300 px-3 py-2" /><p className="text-xs text-slate-500">Donations with a donor-provided serving estimate above this value will be ranked lower.</p></div>
+          {needsMessage && <p role="status" className="mt-3 text-sm text-slate-700">{needsMessage}</p>}
+        </form>
         {visibleDonations.length === 0 ? <div className="rounded-xl bg-white p-10 text-center text-slate-600">No available offers match this search yet.</div> : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
 
           {visibleDonations.map((donation) => (
@@ -276,7 +366,15 @@ const loadAvailableDonations = async () => {
               <p className="mt-3 text-sm sm:text-base text-gray-700 break-words">
                 {donation.description}
               </p>
+              {donation.estimated_servings && <p className="mt-2 text-sm font-semibold text-emerald-800">Estimated for {donation.estimated_servings} servings</p>}
+              <div className="mt-4 grid gap-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-xs text-slate-700">
+                <p><strong>Prepared:</strong> {donation.prepared_at ? new Date(donation.prepared_at).toLocaleString() : 'Not provided'}</p>
+                <p><strong>Storage:</strong> {donation.storage_condition?.replace(/_/g, ' ') || 'Not provided'}</p>
+                <p><strong>Allergens:</strong> {donation.allergen_info || 'Not provided'}</p>
+                <p className="font-semibold text-emerald-800">{donation.handling_confirmed ? 'Donor confirmed the handling details' : 'Handling details not confirmed'}</p>
+              </div>
               {ngoLocation && <p className="mt-3 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-800"><span aria-hidden="true">📍</span>{donation.distance_km == null ? 'Pickup pin not provided' : `${donation.distance_km} km away`}</p>}
+              {ngoLocation && donation.match_reasons && donation.match_reasons.length > 0 && <div className="mt-2 space-y-1">{donation.match_reasons.map((reason) => <p key={reason} className={`text-xs ${reason.startsWith('Above') || reason.startsWith('Outside') ? 'text-amber-800' : 'text-emerald-800'}`}>• {reason}</p>)}</div>}
 
               <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} />
 
@@ -326,6 +424,9 @@ const loadAvailableDonations = async () => {
               <p className="mt-3 text-sm sm:text-base text-gray-700 break-words">
                 {pickup.donation?.description}
               </p>
+              {pickup.donation?.estimated_servings && <p className="mt-2 text-sm font-semibold text-emerald-800">Estimated for {pickup.donation.estimated_servings} servings</p>}
+
+              <div className="mt-4 grid gap-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-xs text-slate-700"><p><strong>Prepared:</strong> {pickup.donation?.prepared_at ? new Date(pickup.donation.prepared_at).toLocaleString() : 'Not provided'}</p><p><strong>Storage:</strong> {pickup.donation?.storage_condition?.replace(/_/g, ' ') || 'Not provided'}</p><p><strong>Allergens:</strong> {pickup.donation?.allergen_info || 'Not provided'}</p><p className="font-semibold text-emerald-800">{pickup.donation?.handling_confirmed ? 'Donor confirmed the handling details' : 'Handling details not confirmed'}</p></div>
 
               <FoodImageReview imageUrl={pickup.donation?.food_image} assessment={pickup.donation?.image_assessment} />
 
@@ -347,6 +448,18 @@ const loadAvailableDonations = async () => {
                   {pickup.donation?.donor_address || "Hidden"}
                 </p>
               </div>
+
+              {activeTab === 'in-progress' && <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
+                <label htmlFor={`volunteer-${pickup.id}`} className="block text-sm font-semibold text-blue-950">Pickup volunteer</label>
+                <p className="mb-2 mt-1 text-xs text-blue-800">Assign an approved volunteer to coordinate this collection.</p>
+                <select id={`volunteer-${pickup.id}`} disabled={assigningPickupId === pickup.id} value={pickup.assigned_volunteer?.id || ''} onChange={(e) => void assignVolunteer(pickup.id, e.target.value)} className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm">
+                  <option value="">No volunteer assigned</option>
+                  {volunteers.map((volunteer) => <option key={volunteer.id} value={volunteer.id}>{volunteer.name}{volunteer.city ? ` · ${volunteer.city}` : ''}</option>)}
+                </select>
+                {pickup.assigned_volunteer && <p className="mt-2 text-xs text-blue-900">{pickup.assigned_volunteer.phone || 'No phone on file'}{pickup.assigned_volunteer.availability ? ` · ${pickup.assigned_volunteer.availability}` : ''}</p>}
+                {volunteers.length === 0 && <p className="mt-2 text-xs text-blue-800">No approved volunteers are available yet.</p>}
+                {assignmentError && assignmentErrorPickupId === pickup.id && <p role="alert" className="mt-2 text-xs text-rose-800">{assignmentError}</p>}
+              </div>}
 
               {/* BUTTONS */}
               <div className="flex flex-col sm:flex-row flex-wrap gap-2 mt-5">
