@@ -11,7 +11,7 @@ import ProfileSettings from './ProfileSettings';
 import DeliveryProof from './DeliveryProof';
 import PickupFeedback from './PickupFeedback';
 
-type DonationStatus = "available" | "claimed" | "picked_up" | "delivered";
+type DonationStatus = "available" | "claimed" | "picked_up" | "delivered" | "cancelled" | "expired";
 
 interface FoodDonation {
   id: number;
@@ -34,6 +34,8 @@ interface FoodDonation {
   image_assessment?: FoodImageAssessment | null;
   delivery_photo?: string | null;
   distance_km?: number | null;
+  pickup_window_start?: string | null;
+  pickup_window_end?: string | null;
 }
 
 interface Pickup {
@@ -46,6 +48,8 @@ interface Pickup {
   delivery_photo?: string | null;
   assigned_volunteer?: Volunteer | null;
   volunteer_assignment_status?: string;
+  resolution_status?: string;
+  resolution_reason?: string;
 }
 
 interface Volunteer {
@@ -211,6 +215,20 @@ const loadAvailableDonations = async () => {
     }
   };
 
+  const resolvePickup = async (pickupId: number, outcome: 'cancelled' | 'no_show') => {
+    const message = outcome === 'no_show'
+      ? 'Why was the donor unavailable or the food not ready? (At least 10 characters)'
+      : 'Why are you releasing this pickup? (At least 10 characters)';
+    const reason = window.prompt(message);
+    if (!reason) return;
+    try {
+      await api.post(`/pickups/${pickupId}/resolve/`, { outcome, reason });
+      await loadData();
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Could not update this pickup.');
+    }
+  };
+
  const handleClaimDonation = async (donationId: number) => {
   try {
     await api.post("/pickups/claim/", { donation_id: donationId });
@@ -245,7 +263,7 @@ const loadAvailableDonations = async () => {
   const pickupCount = (status: DonationStatus) => myPickups.filter((pickup) => pickup.donation?.status === status).length;
   const activePickupCount = pickupCount('claimed') + pickupCount('picked_up');
   const displayedPickups = myPickups.filter((pickup) => activeTab === 'history'
-    ? pickup.donation?.status === 'delivered'
+    ? ['delivered', 'cancelled', 'expired', 'available'].includes(pickup.donation?.status || '')
     : ['claimed', 'picked_up'].includes(pickup.donation?.status || ''));
 
   return (
@@ -370,6 +388,7 @@ const loadAvailableDonations = async () => {
                 {donation.description}
               </p>
               {donation.estimated_servings && <p className="mt-2 text-sm font-semibold text-emerald-800">Estimated for {donation.estimated_servings} servings</p>}
+              {donation.pickup_window_start && donation.pickup_window_end && <p className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900"><strong>Pickup window:</strong> {new Date(donation.pickup_window_start).toLocaleString()} – {new Date(donation.pickup_window_end).toLocaleTimeString()}</p>}
               <div className="mt-4 grid gap-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-xs text-slate-700">
                 <p><strong>Prepared:</strong> {donation.prepared_at ? new Date(donation.prepared_at).toLocaleString() : 'Not provided'}</p>
                 <p><strong>Storage:</strong> {donation.storage_condition?.replace(/_/g, ' ') || 'Not provided'}</p>
@@ -422,7 +441,7 @@ const loadAvailableDonations = async () => {
                 {pickup.donation?.status}
               </span>
 
-              {activeTab === 'history' && <div className="mt-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3"><p className="text-sm font-bold text-emerald-900">Successfully delivered</p><p className="mt-1 text-xs text-emerald-800">Completed {new Date(pickup.donation?.updated_at || pickup.claimed_at).toLocaleString()}</p></div>}
+              {activeTab === 'history' && <div className={`mt-3 rounded-xl border p-3 ${pickup.donation?.status === 'delivered' ? 'border-emerald-100 bg-emerald-50' : 'border-amber-100 bg-amber-50'}`}><p className="text-sm font-bold capitalize text-slate-900">{pickup.donation?.status === 'delivered' ? 'Successfully delivered' : `Pickup ${pickup.resolution_status || pickup.donation?.status}`}</p><p className="mt-1 text-xs text-slate-700">{pickup.resolution_reason || (pickup.donation?.status === 'delivered' ? `Completed ${new Date(pickup.donation?.updated_at || pickup.claimed_at).toLocaleString()}` : 'This pickup is closed.')}</p></div>}
 
               <p className="mt-3 text-sm sm:text-base text-gray-700 break-words">
                 {pickup.donation?.description}
@@ -451,6 +470,8 @@ const loadAvailableDonations = async () => {
                   {pickup.donation?.donor_address || "Hidden"}
                 </p>
               </div>
+
+              {pickup.donation?.pickup_window_start && pickup.donation?.pickup_window_end && <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-950"><p className="font-semibold">Scheduled pickup</p><p className="mt-1">{new Date(pickup.donation.pickup_window_start).toLocaleString()} – {new Date(pickup.donation.pickup_window_end).toLocaleTimeString()}</p></div>}
 
               {activeTab === 'in-progress' && <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
                 <label htmlFor={`volunteer-${pickup.id}`} className="block text-sm font-semibold text-blue-950">Pickup volunteer</label>
@@ -494,6 +515,8 @@ const loadAvailableDonations = async () => {
                     Update
                   </button>
                 )}
+                {activeTab === 'in-progress' && pickup.donation?.status === 'claimed' && <button onClick={() => void resolvePickup(pickup.id, 'cancelled')} className="rounded bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-200">Release pickup</button>}
+                {activeTab === 'in-progress' && pickup.donation?.status === 'claimed' && pickup.donation.pickup_window_end && Date.now() >= new Date(pickup.donation.pickup_window_end).getTime() && <button onClick={() => void resolvePickup(pickup.id, 'no_show')} className="rounded border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Report missed pickup</button>}
               </div>
 
               {pickup.delivery_photo && <div className="mt-5"><DeliveryProof imageUrl={pickup.delivery_photo} completedAt={pickup.donation?.updated_at} audience="ngo" /></div>}

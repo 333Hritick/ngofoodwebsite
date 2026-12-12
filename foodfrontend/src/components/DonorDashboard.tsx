@@ -8,6 +8,7 @@ import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 import ProfileSettings from './ProfileSettings';
 import DeliveryProof from './DeliveryProof';
 import PickupFeedback from './PickupFeedback';
+import ReschedulePickupWindow from './ReschedulePickupWindow';
 
 interface FoodDonation {
   id: number;
@@ -25,6 +26,9 @@ interface FoodDonation {
   allergen_info: string;
   handling_confirmed: boolean;
   expiry_time: string;
+  pickup_window_start?: string | null;
+  pickup_window_end?: string | null;
+  pickup_resolution_status?: string | null;
   pickup_address: string;
   pickup_latitude?: number | null;
   pickup_longitude?: number | null;
@@ -62,6 +66,8 @@ export default function DonorDashboard() {
     allergen_info: '',
     handling_confirmed: false,
     expiry_time: '',
+    pickup_window_start: '',
+    pickup_window_end: '',
     pickup_address: '',
   });
 
@@ -107,6 +113,8 @@ export default function DonorDashboard() {
     payload.append('allergen_info', formData.allergen_info);
     payload.append('handling_confirmed', String(formData.handling_confirmed));
     payload.append('expiry_time', new Date(formData.expiry_time).toISOString());
+    payload.append('pickup_window_start', new Date(formData.pickup_window_start).toISOString());
+    payload.append('pickup_window_end', new Date(formData.pickup_window_end).toISOString());
     payload.append('pickup_address', formData.pickup_address);
     if (pickupLocation) {
       payload.append('pickup_latitude', pickupLocation.latitude.toFixed(6));
@@ -125,6 +133,8 @@ export default function DonorDashboard() {
       allergen_info: '',
       handling_confirmed: false,
       expiry_time: '',
+      pickup_window_start: '',
+      pickup_window_end: '',
       pickup_address: '',
     });
     setFoodImage(null);
@@ -170,6 +180,18 @@ export default function DonorDashboard() {
         console.error('Failed to delete donation:', error);
         alert(error.response?.data?.error || 'Failed to delete donation');
       }
+    }
+  };
+
+  const cancelClaim = async (donation: FoodDonation) => {
+    if (!donation.pickup_id) return;
+    const reason = window.prompt('Why are you cancelling this donation? Please enter at least 10 characters.');
+    if (!reason) return;
+    try {
+      await api.post(`/pickups/${donation.pickup_id}/resolve/`, { outcome: 'cancelled', reason });
+      await loadDonations();
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Could not cancel this donation.');
     }
   };
 
@@ -343,6 +365,14 @@ export default function DonorDashboard() {
                   />
                 </div>
                 <div>
+                  <label htmlFor="pickup-window-start" className="mb-1 block text-sm font-medium text-gray-700">Pickup window starts</label>
+                  <input id="pickup-window-start" type="datetime-local" required value={formData.pickup_window_start} onChange={(e) => setFormData({ ...formData, pickup_window_start: e.target.value })} className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:ring-2 focus:ring-green-500" />
+                </div>
+                <div>
+                  <label htmlFor="pickup-window-end" className="mb-1 block text-sm font-medium text-gray-700">Pickup window ends</label>
+                  <input id="pickup-window-end" type="datetime-local" required value={formData.pickup_window_end} onChange={(e) => setFormData({ ...formData, pickup_window_end: e.target.value })} className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:ring-2 focus:ring-green-500" />
+                </div>
+                <div>
                   <label htmlFor="prepared-at" className="mb-1 block text-sm font-medium text-gray-700">Prepared or packaged at</label>
                   <input id="prepared-at" type="datetime-local" required value={formData.prepared_at} onChange={(e) => setFormData({ ...formData, prepared_at: e.target.value })} className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:border-transparent focus:ring-2 focus:ring-green-500" />
                 </div>
@@ -446,7 +476,7 @@ export default function DonorDashboard() {
               ? donation.status === 'available'
               : donationView === 'in-progress'
                 ? ['claimed', 'picked_up'].includes(donation.status)
-                : donation.status === 'delivered');
+                : ['delivered', 'cancelled', 'expired'].includes(donation.status));
             return filteredDonations.length === 0
               ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center"><h3 className="font-semibold text-slate-900">No {donationView === 'history' ? 'completed deliveries' : donationView === 'in-progress' ? 'active donations' : 'available donations'} yet</h3><p className="mt-1 text-sm text-slate-500">Your donation activity will appear here as it moves through the handoff.</p></div>
               : <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -470,6 +500,8 @@ export default function DonorDashboard() {
                     </div>
                   )}
 
+                  {donation.status === 'available' && donation.pickup_id && ['released', 'no_show'].includes(donation.pickup_resolution_status || '') && <ReschedulePickupWindow donationId={donation.id} expiryTime={donation.expiry_time} onSaved={() => void loadDonations()} />}
+
                   <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} onRetry={donation.food_image && donation.image_assessment?.status === 'unavailable' ? () => reviewDonationPhoto(donation.id) : undefined} retrying={reviewingDonationId === donation.id} />
 
                   {donation.delivery_photo && <div className="mb-4"><DeliveryProof imageUrl={donation.delivery_photo} completedAt={donation.updated_at} audience="donor" /></div>}
@@ -482,6 +514,7 @@ export default function DonorDashboard() {
                       <span>{donation.quantity}</span>
                     </div>
                     {donation.estimated_servings && <div className="flex items-center gap-2 text-gray-600"><Users size={16} /><span>About {donation.estimated_servings} servings</span></div>}
+                    {donation.pickup_window_start && donation.pickup_window_end && <div className="flex items-start gap-2 text-gray-600"><Clock3 size={16} /><span>Pickup window: {new Date(donation.pickup_window_start).toLocaleString()} – {new Date(donation.pickup_window_end).toLocaleTimeString()}</span></div>}
                     <div className="flex items-center gap-2 text-gray-600">
                       <Clock size={16} />
                       <span>{new Date(donation.expiry_time).toLocaleString()}</span>
@@ -496,7 +529,7 @@ export default function DonorDashboard() {
                   </div>
 
                   <div className="mt-4 flex gap-2">
-                    {donation.status !== 'available' && (
+                    {(donation.status !== 'available' || donation.pickup_id) && (
                       <button
                         onClick={() => setSelectedDonation(donation.id)}
                         className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
@@ -514,7 +547,9 @@ export default function DonorDashboard() {
                         Delete
                       </button>
                     )}
+                    {donation.status === 'claimed' && donation.pickup_id && <button onClick={() => void cancelClaim(donation)} className="rounded-lg border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Cancel donation</button>}
                   </div>
+                  {['cancelled', 'expired'].includes(donation.status) && <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold capitalize text-slate-700">Offer {donation.status}</p>}
                 </div>
               </div>
             ))}
