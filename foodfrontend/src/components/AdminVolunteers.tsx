@@ -1,8 +1,10 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
+import { useToast } from "../contexts/ToastContext";
 
 export default function AdminVolunteerPanel() {
   const navigate = useNavigate();
+  const { notify } = useToast();
 
   const [volunteers, setVolunteers] = React.useState<any[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -66,9 +68,10 @@ export default function AdminVolunteerPanel() {
             : volunteer
         )
       );
+      notify(`Volunteer request marked ${status}.`, "success");
     } catch (error) {
       console.error("Failed to update volunteer status", error);
-      alert("Failed to update volunteer status ❌");
+      notify("Failed to update volunteer status.", "error");
     }
   };
 
@@ -84,8 +87,11 @@ export default function AdminVolunteerPanel() {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "Could not remove volunteer.");
       setVolunteers((current) => current.filter((entry) => entry.id !== volunteer.id));
+      notify("Volunteer removed from the active roster.", "success");
     } catch (error) {
-      setPageError(error instanceof Error ? error.message : "Could not remove volunteer.");
+      const message = error instanceof Error ? error.message : "Could not remove volunteer.";
+      setPageError(message);
+      notify(message, "error");
     } finally {
       setRemovingId(null);
     }

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import api from "../lib/api";
+import Navbar from "./Navbar";
+import { useToast } from "../contexts/ToastContext";
 
 export default function VolunteerJoin() {
   const [city, setCity] = useState("");
@@ -11,6 +13,9 @@ export default function VolunteerJoin() {
   const [availability, setAvailability] = useState("");
   const [idProof, setIdProof] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState("");
+  const { notify } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,8 +37,8 @@ if (idProof) {
 
 
       await api.post("/volunteer/register/", formData);
-
-      alert("Volunteer request sent to admin ✅");
+      setSubmitted(true);
+      notify("Volunteer application submitted. You can sign in after admin approval.", "success");
 
       setName("");
       setEmail("");
@@ -45,17 +50,28 @@ if (idProof) {
     } catch (err) {
       console.error("Volunteer registration failed", err);
       const message = (err as any)?.response?.data?.error || "Failed to send volunteer request.";
-      alert(message);
+      setError(message);
+      notify(message, "error");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="mx-auto mt-10 max-w-md rounded-2xl bg-white p-6 shadow-lg">
+    <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-lime-50">
+      <Navbar />
+      <div className="mx-auto max-w-md px-4 py-10">
+      {submitted ? <section className="rounded-2xl border border-emerald-100 bg-white p-8 text-center shadow-lg">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-2xl text-emerald-800">✓</div>
+        <h1 className="text-2xl font-bold text-slate-900">Application submitted</h1>
+        <p className="mt-3 text-sm leading-6 text-slate-600">An administrator will review your details. Once approved, sign in with the email and password you registered.</p>
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row"><a href="/" className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">Return home</a><a href="/auth" className="flex-1 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">Go to sign in</a></div>
+      </section> : <div className="rounded-2xl bg-white p-6 shadow-lg sm:p-8">
       <h1 className="mb-6 text-center text-2xl font-bold">
         Join as Volunteer
       </h1>
+      <p className="-mt-3 mb-5 text-center text-sm text-slate-600">Create an account for admin review. Your volunteer dashboard opens after approval.</p>
+      {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
 
       <form onSubmit={handleSubmit} className="space-y-4">
  <input
@@ -131,6 +147,8 @@ if (idProof) {
           {loading ? "Submitting..." : "Submit Request"}
         </button>
       </form>
+      </div>}
+      </div>
     </div>
   );
 }

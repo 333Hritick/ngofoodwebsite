@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
 import ProfileSettings from './ProfileSettings';
 import PickupFeedback from './PickupFeedback';
+import { useToast } from '../contexts/ToastContext';
 
 type AssignmentState = 'pending' | 'accepted' | 'declined' | 'en_route' | 'arrived' | 'collected' | 'completed';
 interface Donation {
@@ -23,6 +24,7 @@ const nextAction: Partial<Record<AssignmentState, { value: string; label: string
 
 export default function VolunteerDashboard() {
   const { user, signOut } = useAuth();
+  const { notify } = useToast();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [codes, setCodes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<number | null>(null);
@@ -44,9 +46,11 @@ export default function VolunteerDashboard() {
     try {
       await api.post(`/volunteer/assignments/${assignment.id}/status/`, { status: stage });
       setNotice(stage === 'declined' ? 'The NGO has been notified that you declined.' : 'Pickup progress updated.');
+      notify(stage === 'declined' ? 'Assignment declined and the NGO was notified.' : 'Pickup progress updated.', 'success');
       await loadAssignments();
     } catch (e: any) {
       setError(e.response?.data?.error || 'Could not update this assignment.');
+      notify(e.response?.data?.error || 'Could not update this assignment.', 'error');
     } finally { setBusy(null); }
   };
 
@@ -56,9 +60,11 @@ export default function VolunteerDashboard() {
       await api.post('/pickups/verify-otp/', { donation_id: assignment.donation.id, otp: codes[assignment.id] });
       setCodes((current) => ({ ...current, [assignment.id]: '' }));
       setNotice('Pickup confirmed. Keep the food safe while transporting it to the NGO.');
+      notify('Pickup code verified. The food is now marked picked up.', 'success');
       await loadAssignments();
     } catch (e: any) {
       setError(e.response?.data?.error || 'The pickup code could not be verified.');
+      notify(e.response?.data?.error || 'The pickup code could not be verified.', 'error');
     } finally { setBusy(null); }
   };
 
@@ -69,9 +75,11 @@ export default function VolunteerDashboard() {
     try {
       await api.post(`/pickups/${assignment.id}/resolve/`, { outcome: 'no_show', reason });
       setNotice('Missed pickup reported. The NGO and donor can see the update.');
+      notify('Missed pickup reported.', 'info');
       await loadAssignments();
     } catch (e: any) {
       setError(e.response?.data?.error || 'Could not report this missed pickup.');
+      notify(e.response?.data?.error || 'Could not report this missed pickup.', 'error');
     } finally { setBusy(null); }
   };
 
