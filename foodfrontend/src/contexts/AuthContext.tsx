@@ -4,7 +4,7 @@ import api from '../lib/api';
 interface User {
   id: number;
   email: string;
-  role: 'donor' | 'ngo' | 'admin';
+  role: 'donor' | 'ngo' | 'volunteer' | 'admin';
   date_joined: string;
 }
 

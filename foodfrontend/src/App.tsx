@@ -22,6 +22,7 @@ import Contact from "./components1/Contact";
 import Footer from "./components1/Footer";
 import VolunteerRegister from "./components1/VolunteerRegister";
 import AdminVolunteers from "./components/AdminVolunteers";
+import VolunteerDashboard from "./components/VolunteerDashboard";
 
 function App() {
   const { user, loading } = useAuth();
@@ -78,6 +79,8 @@ function App() {
               <DonorDashboard />
             ) : user.role === "ngo" ? (
               <NGODashboard />
+            ) : user.role === "volunteer" ? (
+              <VolunteerDashboard />
             ) : (
               <Navigate to="/admin-dashboard" replace />
             )

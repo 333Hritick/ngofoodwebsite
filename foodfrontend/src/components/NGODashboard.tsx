@@ -43,6 +43,7 @@ interface Pickup {
   claimed_at: string;
   delivery_photo?: string | null;
   assigned_volunteer?: Volunteer | null;
+  volunteer_assignment_status?: string;
 }
 
 interface Volunteer {
@@ -457,6 +458,7 @@ const loadAvailableDonations = async () => {
                   {volunteers.map((volunteer) => <option key={volunteer.id} value={volunteer.id}>{volunteer.name}{volunteer.city ? ` · ${volunteer.city}` : ''}</option>)}
                 </select>
                 {pickup.assigned_volunteer && <p className="mt-2 text-xs text-blue-900">{pickup.assigned_volunteer.phone || 'No phone on file'}{pickup.assigned_volunteer.availability ? ` · ${pickup.assigned_volunteer.availability}` : ''}</p>}
+                {pickup.assigned_volunteer && <p className="mt-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold capitalize text-blue-950">Volunteer progress: {(pickup.volunteer_assignment_status || 'pending').replace('_', ' ')}</p>}
                 {volunteers.length === 0 && <p className="mt-2 text-xs text-blue-800">No approved volunteers are available yet.</p>}
                 {assignmentError && assignmentErrorPickupId === pickup.id && <p role="alert" className="mt-2 text-xs text-rose-800">{assignmentError}</p>}
               </div>}

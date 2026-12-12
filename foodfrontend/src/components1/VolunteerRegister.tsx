@@ -1,11 +1,12 @@
 import { useState } from "react";
-import axios from "axios";
+import api from "../lib/api";
 
 export default function VolunteerJoin() {
   const [city, setCity] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
 
   const [availability, setAvailability] = useState("");
   const [idProof, setIdProof] = useState<File | null>(null);
@@ -23,21 +24,14 @@ export default function VolunteerJoin() {
       formData.append("phone", phone);
       formData.append("city", city);
       formData.append("availability", availability);
+      formData.append("password", password);
 
 if (idProof) {
   formData.append("id_proof", idProof);
 }
 
 
-      await axios.post(
-        "https://ngofoodwebsite.onrender.com/api/volunteer/register/",
-        formData,
-        {
-          headers: {
-            "Content-Type": "multipart/form-data",
-          },
-        }
-      );
+      await api.post("/volunteer/register/", formData);
 
       alert("Volunteer request sent to admin ✅");
 
@@ -46,11 +40,12 @@ if (idProof) {
       setPhone(""); 
       setCity("");
       setAvailability("");
+      setPassword("");
       setIdProof(null);
     } catch (err) {
       console.error("Volunteer registration failed", err);
-      if (axios.isAxiosError(err)) console.log(err.response?.data);
-      alert("Failed to send volunteer request ❌");
+      const message = (err as any)?.response?.data?.error || "Failed to send volunteer request.";
+      alert(message);
     } finally {
       setLoading(false);
     }
@@ -80,6 +75,8 @@ if (idProof) {
           className="w-full rounded border p-3 focus:border-green-500 focus:outline-none"
           required
         />
+
+        <input type="password" autoComplete="new-password" minLength={8} placeholder="Create password (at least 8 characters)" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full rounded border p-3 focus:border-green-500 focus:outline-none" required />
 
         <input
           type="text"
