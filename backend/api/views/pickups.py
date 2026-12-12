@@ -278,7 +278,7 @@ class ResolvePickupView(APIView):
 # VERIFY OTP
 # =========================
 class VerifyDonationOTPView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedVolunteer]
 
     @transaction.atomic
     def post(self, request):
@@ -292,16 +292,24 @@ class VerifyDonationOTPView(APIView):
                 status=400
             )
 
+        volunteer_profile = request.user.volunteer_profile
+
         try:
-            donation = FoodDonation.objects.select_for_update().get(id=donation_id)
+            donation = FoodDonation.objects.select_for_update().get(
+                id=donation_id, pickup__assigned_volunteer=volunteer_profile
+            )
 
         except FoodDonation.DoesNotExist:
             return Response(
-                {"error": "Donation not found or not yours"},
+                {"error": "This donation is not assigned to your volunteer account."},
                 status=404
             )
 
         pickup = donation.pickup
+        if pickup.volunteer_assignment_status != 'arrived':
+            return Response({'error': 'Update your assignment to “Arrived” before entering the pickup code.'}, status=409)
+        if donation.status != 'claimed' or pickup.resolution_status != 'scheduled':
+            return Response({'error': 'This pickup is no longer awaiting collection.'}, status=409)
         if donation.expiry_time <= timezone.now():
             donation.status = 'expired'
             donation.otp_code = None
@@ -315,22 +323,6 @@ class VerifyDonationOTPView(APIView):
             return Response({'error': 'The offer has passed its best-before time and is closed.'}, status=410)
         if donation.pickup_window_start and timezone.now() < donation.pickup_window_start:
             return Response({'error': 'Pickup code verification is available from the start of the pickup window.'}, status=409)
-        is_ngo = request.user.role == 'ngo' and pickup.ngo_id == request.user.id
-        volunteer_profile = getattr(request.user, 'volunteer_profile', None)
-        is_assigned_volunteer = bool(
-            request.user.role == 'volunteer' and volunteer_profile and volunteer_profile.is_volunteer
-            and volunteer_profile.volunteer_status == 'approved' and pickup.assigned_volunteer_id == volunteer_profile.id
-            and pickup.volunteer_assignment_status == 'arrived'
-        )
-        if not (is_ngo or is_assigned_volunteer):
-            return Response({'error': 'Only the claiming NGO or its assigned volunteer who has arrived can verify pickup.'}, status=403)
-
-        if donation.status != "claimed":
-            return Response(
-                {"error": "Invalid donation status"},
-                status=400
-            )
-
         supplied_otp = str(otp).strip()
         stored_otp = donation.otp_code or ''
         if not secrets.compare_digest(stored_otp, supplied_otp):
@@ -348,9 +340,8 @@ class VerifyDonationOTPView(APIView):
             message='Food picked up successfully',
             created_by=request.user
         )
-        if is_assigned_volunteer:
-            pickup.volunteer_assignment_status = 'collected'
-            pickup.save(update_fields=['volunteer_assignment_status'])
+        pickup.volunteer_assignment_status = 'collected'
+        pickup.save(update_fields=['volunteer_assignment_status'])
 
         return Response(
             {"message": "Pickup successful"},
