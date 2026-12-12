@@ -47,6 +47,14 @@ class TrackingUpdateView(APIView):
                     {'error': 'This donation has not been claimed yet'},
                     status=status.HTTP_404_NOT_FOUND
                 )
+        elif user.role == 'volunteer':
+            try:
+                pickup = donation.pickup
+                profile = getattr(user, 'volunteer_profile', None)
+                if not profile or pickup.assigned_volunteer_id != profile.id:
+                    return Response({'error': 'You do not have permission to view this tracking'}, status=status.HTTP_403_FORBIDDEN)
+            except Pickup.DoesNotExist:
+                return Response({'error': 'This donation has not been claimed yet'}, status=status.HTTP_404_NOT_FOUND)
         
         # Get tracking updates
         try:
@@ -167,6 +175,9 @@ class UpdateStatusView(APIView):
             pickup.save(update_fields=['delivery_photo'])
             pickup.donation.status = new_status
             pickup.donation.save(update_fields=['status', 'updated_at'])
+            if new_status == 'delivered' and pickup.assigned_volunteer_id:
+                pickup.volunteer_assignment_status = 'completed'
+                pickup.save(update_fields=['volunteer_assignment_status'])
         except Exception:
             logger.exception('Failed saving delivery proof/status for pickup %s', pickup.pk)
             raise

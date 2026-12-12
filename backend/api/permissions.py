@@ -16,6 +16,15 @@ class IsNGO(permissions.BasePermission):
         return request.user and request.user.is_authenticated and request.user.role == 'ngo'
 
 
+class IsApprovedVolunteer(permissions.BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated or user.role != 'volunteer':
+            return False
+        profile = getattr(user, 'volunteer_profile', None)
+        return bool(profile and profile.is_volunteer and profile.volunteer_status == 'approved')
+
+
 class IsAdmin(BasePermission):
     def has_permission(self, request, view):
         # user logged in ho aur superuser ho

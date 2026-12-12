@@ -95,6 +95,11 @@ class LoginView(APIView):
                     status=status.HTTP_403_FORBIDDEN
                 )
 
+        if user.role == 'volunteer':
+            volunteer = getattr(user, 'volunteer_profile', None)
+            if not volunteer or not volunteer.is_volunteer or volunteer.volunteer_status != 'approved':
+                return Response({'error': 'Your volunteer account is waiting for admin approval.'}, status=status.HTTP_403_FORBIDDEN)
+
         # ✅ Token generate AFTER approval check
         refresh = RefreshToken.for_user(user)
         
@@ -171,19 +176,25 @@ class VolunteerRegisterView(APIView):
     authentication_classes = []
 
     def post(self, request):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError
+        from django.db import IntegrityError, transaction
+
+        email = str(request.data.get('email', '')).strip().lower()
+        name = str(request.data.get('name', '')).strip()
+        password = request.data.get('password', '')
+        if not email or not name or not password:
+            return Response({'error': 'Name, email, and password are required.'}, status=400)
+        if User.objects.filter(email=email).exists():
+            return Response({'error': 'An account already uses this email. Sign in or use another email.'}, status=409)
+        try:
+            validate_password(password)
+        except ValidationError as exc:
+            return Response({'error': ' '.join(exc.messages)}, status=400)
 
         try:
-            user, created = User.objects.get_or_create(
-                email=request.data.get("email"),
-                defaults={
-                    "username": request.data.get("email"),
-                    "role": "donor"
-                }
-            )
-
-            if created:
-                user.set_password("temp12345")
-                user.save()
+          with transaction.atomic():
+            user = User.objects.create_user(username=email, email=email, password=password, role='volunteer')
 
             # ✅ Save full name in Profile
             profile = user.profile
@@ -191,9 +202,7 @@ class VolunteerRegisterView(APIView):
             profile.phone = request.data.get("phone")
             profile.save()
 
-            volunteer_profile, created = VolunteerProfile.objects.get_or_create(
-                user=user
-            )
+            volunteer_profile = VolunteerProfile.objects.create(user=user)
 
             volunteer_profile.is_volunteer = True
             volunteer_profile.volunteer_status = "pending"
@@ -208,16 +217,13 @@ class VolunteerRegisterView(APIView):
 
             volunteer_profile.save()
 
-            return Response(
-                {"message": "Volunteer request submitted successfully"},
-                status=status.HTTP_201_CREATED
-            )
+            return Response({"message": "Volunteer request submitted. Sign-in will be available after admin approval."}, status=status.HTTP_201_CREATED)
+
+        except IntegrityError:
+            return Response({'error': 'An account already uses this email.'}, status=409)
 
         except Exception as e:
             import traceback
             print(traceback.format_exc())
 
-            return Response(
-                {"error": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)

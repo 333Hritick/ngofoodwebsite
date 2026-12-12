@@ -13,6 +13,7 @@ class User(AbstractUser):
     ROLE_CHOICES = [
         ('donor', 'Donor'),
         ('ngo', 'NGO'),
+        ('volunteer', 'Volunteer'),
         ('admin', 'Admin'),
     ]
 
@@ -127,12 +128,17 @@ class FoodDonation(models.Model):
 # PICKUP
 # ==============================
 class Pickup(models.Model):
+    VOLUNTEER_ASSIGNMENT_CHOICES = [
+        ('pending', 'Awaiting response'), ('accepted', 'Accepted'), ('declined', 'Declined'),
+        ('en_route', 'En route'), ('arrived', 'Arrived'), ('collected', 'Collected'), ('completed', 'Completed'),
+    ]
     donation = models.OneToOneField(FoodDonation, on_delete=models.CASCADE, related_name='pickup')
     ngo = models.ForeignKey(User, on_delete=models.CASCADE, related_name='pickups')
     delivery_photo = models.FileField(upload_to='delivery_photos/', blank=True, null=True, max_length=1000)
     assigned_volunteer = models.ForeignKey(
         'api.VolunteerProfile', on_delete=models.SET_NULL, blank=True, null=True, related_name='pickups'
     )
+    volunteer_assignment_status = models.CharField(max_length=12, choices=VOLUNTEER_ASSIGNMENT_CHOICES, default='pending')
     claimed_at = models.DateTimeField(auto_now_add=True)
 
 

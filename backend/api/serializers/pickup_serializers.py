@@ -14,7 +14,7 @@ class PickupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Pickup
-        fields = ['id', 'donation', 'donor_name','ngo_name', 'status', 'claimed_at', 'delivery_photo', 'assigned_volunteer']
+        fields = ['id', 'donation', 'donor_name','ngo_name', 'status', 'claimed_at', 'delivery_photo', 'assigned_volunteer', 'volunteer_assignment_status']
 
     def get_assigned_volunteer(self, obj):
         volunteer = obj.assigned_volunteer

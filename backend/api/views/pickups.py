@@ -7,7 +7,7 @@ from django.db import transaction
 
 from api.models import Pickup, FoodDonation, TrackingUpdate, VolunteerProfile
 from api.serializers import PickupSerializer
-from api.permissions import IsNGO
+from api.permissions import IsNGO, IsApprovedVolunteer
 
 import secrets
 from api.services.pickup_otp import generate_pickup_otp
@@ -60,7 +60,8 @@ class PickupViewSet(viewsets.ReadOnlyModelViewSet):
             if pickup.assigned_volunteer_id is None:
                 return Response(PickupSerializer(pickup, context={'request': request}).data)
             pickup.assigned_volunteer = None
-            pickup.save(update_fields=['assigned_volunteer'])
+            pickup.volunteer_assignment_status = 'pending'
+            pickup.save(update_fields=['assigned_volunteer', 'volunteer_assignment_status'])
             TrackingUpdate.objects.create(
                 pickup=pickup, status='volunteer_unassigned', message='Volunteer assignment removed.', created_by=request.user
             )
@@ -79,7 +80,8 @@ class PickupViewSet(viewsets.ReadOnlyModelViewSet):
             ).exclude(pk=pickup.pk).exists():
                 return Response({'error': 'This volunteer already has an active pickup assignment.'}, status=status.HTTP_409_CONFLICT)
             pickup.assigned_volunteer = volunteer
-            pickup.save(update_fields=['assigned_volunteer'])
+            pickup.volunteer_assignment_status = 'pending'
+            pickup.save(update_fields=['assigned_volunteer', 'volunteer_assignment_status'])
             TrackingUpdate.objects.create(
                 pickup=pickup,
                 status='volunteer_assigned',
@@ -181,7 +183,7 @@ class ClaimDonationView(APIView):
 # VERIFY OTP
 # =========================
 class VerifyDonationOTPView(APIView):
-    permission_classes = [IsNGO]
+    permission_classes = [IsAuthenticated]
 
     @transaction.atomic
     def post(self, request):
@@ -196,16 +198,24 @@ class VerifyDonationOTPView(APIView):
             )
 
         try:
-            donation = FoodDonation.objects.select_for_update().get(
-                id=donation_id,
-                pickup__ngo=request.user
-            )
+            donation = FoodDonation.objects.select_for_update().get(id=donation_id)
 
         except FoodDonation.DoesNotExist:
             return Response(
                 {"error": "Donation not found or not yours"},
                 status=404
             )
+
+        pickup = donation.pickup
+        is_ngo = request.user.role == 'ngo' and pickup.ngo_id == request.user.id
+        volunteer_profile = getattr(request.user, 'volunteer_profile', None)
+        is_assigned_volunteer = bool(
+            request.user.role == 'volunteer' and volunteer_profile and volunteer_profile.is_volunteer
+            and volunteer_profile.volunteer_status == 'approved' and pickup.assigned_volunteer_id == volunteer_profile.id
+            and pickup.volunteer_assignment_status == 'arrived'
+        )
+        if not (is_ngo or is_assigned_volunteer):
+            return Response({'error': 'Only the claiming NGO or its assigned volunteer who has arrived can verify pickup.'}, status=403)
 
         if donation.status != "claimed":
             return Response(
@@ -225,11 +235,14 @@ class VerifyDonationOTPView(APIView):
         donation.save()
 
         TrackingUpdate.objects.create(
-            pickup=donation.pickup,
+            pickup=pickup,
             status='picked_up',
             message='Food picked up successfully',
             created_by=request.user
         )
+        if is_assigned_volunteer:
+            pickup.volunteer_assignment_status = 'collected'
+            pickup.save(update_fields=['volunteer_assignment_status'])
 
         return Response(
             {"message": "Pickup successful"},
