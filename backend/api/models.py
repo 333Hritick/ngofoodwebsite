@@ -240,7 +240,7 @@ class VolunteerProfile(models.Model):
     phone = models.CharField(max_length=20, blank=True)
 
     city = models.CharField(max_length=100, blank=True)
-    id_proof = models.FileField(upload_to='volunteer_ids/', blank=True, null=True)
+    id_proof = models.FileField(upload_to='volunteer_ids/', blank=True, null=True, max_length=1000)
     availability = models.CharField(max_length=100, blank=True)
 
 
