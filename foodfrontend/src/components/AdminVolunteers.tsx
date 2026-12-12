@@ -6,11 +6,14 @@ export default function AdminVolunteerPanel() {
 
   const [volunteers, setVolunteers] = React.useState<any[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [removingId, setRemovingId] = React.useState<number | null>(null);
+  const [pageError, setPageError] = React.useState("");
+  const apiBase = import.meta.env.VITE_API_BASE_URL || "https://ngofoodwebsite.onrender.com/api";
 
   const fetchVolunteers = async () => {
     try {
       const response = await fetch(
-        "https://ngofoodwebsite.onrender.com/api/admin-api/volunteers/",
+        `${apiBase}/admin-api/volunteers/`,
         {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
@@ -41,7 +44,7 @@ export default function AdminVolunteerPanel() {
   ) => {
     try {
       const response = await fetch(
-        `https://ngofoodwebsite.onrender.com/api/admin-api/volunteers/${id}/status/`,
+        `${apiBase}/admin-api/volunteers/${id}/status/`,
         {
           method: "PATCH",
           headers: {
@@ -66,6 +69,25 @@ export default function AdminVolunteerPanel() {
     } catch (error) {
       console.error("Failed to update volunteer status", error);
       alert("Failed to update volunteer status ❌");
+    }
+  };
+
+  const removeVolunteer = async (volunteer: any) => {
+    if (!window.confirm(`Remove ${volunteer.name || volunteer.email} from the volunteer roster? They will lose volunteer sign-in access, and any active assignment will be released to the NGO.`)) return;
+    setRemovingId(volunteer.id);
+    setPageError("");
+    try {
+      const response = await fetch(`${apiBase}/admin-api/volunteers/${volunteer.id}/`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${localStorage.getItem("adminToken")}` },
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "Could not remove volunteer.");
+      setVolunteers((current) => current.filter((entry) => entry.id !== volunteer.id));
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : "Could not remove volunteer.");
+    } finally {
+      setRemovingId(null);
     }
   };
 
@@ -99,6 +121,7 @@ export default function AdminVolunteerPanel() {
           </div>
         </div>
 
+        {pageError && <p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{pageError}</p>}
         {volunteers.length === 0 ? (
           <div className="rounded-3xl bg-white p-10 text-center shadow-sm">
             <h2 className="text-xl font-semibold text-gray-700">
@@ -154,16 +177,10 @@ export default function AdminVolunteerPanel() {
 
                 {volunteer.id_proof && (
                   <div className="mt-4">
-                    <a
-                      href={`https://ngofoodwebsite.onrender.com${volunteer.id_proof}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-block rounded-xl bg-blue-100 px-4 py-2 text-sm font-medium text-blue-700 transition hover:bg-blue-200"
-                    >
-                      View ID Proof
-                    </a>
+                    {/\.pdf(?:[?#]|$)/i.test(volunteer.id_proof) ? <a href={volunteer.id_proof} target="_blank" rel="noreferrer" className="inline-flex rounded-xl bg-blue-100 px-4 py-2 text-sm font-medium text-blue-700 transition hover:bg-blue-200">Open ID proof PDF ↗</a> : <div className="rounded-2xl border border-slate-200 bg-slate-50 p-2"><a href={volunteer.id_proof} target="_blank" rel="noreferrer" className="block"><img src={volunteer.id_proof} alt={`${volunteer.name || 'Volunteer'} ID proof`} className="max-h-56 w-full rounded-xl object-contain" /></a><a href={volunteer.id_proof} target="_blank" rel="noreferrer" className="mt-2 inline-flex px-2 py-1 text-sm font-semibold text-blue-700">Open full-size proof ↗</a></div>}
                   </div>
                 )}
+                {!volunteer.id_proof && <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">No ID proof file is available. Ask the volunteer to upload it again.</p>}
 
                 <div className="mt-6 grid grid-cols-3 gap-3">
                   <button
@@ -187,6 +204,8 @@ export default function AdminVolunteerPanel() {
                     Pending
                   </button>
                 </div>
+
+                <button disabled={removingId === volunteer.id} onClick={() => void removeVolunteer(volunteer)} className="mt-4 w-full rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-60">{removingId === volunteer.id ? "Removing…" : "Remove from volunteer roster"}</button>
               </div>
             ))}
           </div>

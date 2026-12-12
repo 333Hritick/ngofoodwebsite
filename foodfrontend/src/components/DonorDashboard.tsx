@@ -6,6 +6,7 @@ import TrackingModal from './TrackingModal';
 import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 import ProfileSettings from './ProfileSettings';
+import DeliveryProof from './DeliveryProof';
 
 interface FoodDonation {
   id: number;
@@ -469,7 +470,7 @@ export default function DonorDashboard() {
 
                   <FoodImageReview imageUrl={donation.food_image} assessment={donation.image_assessment} onRetry={donation.food_image && donation.image_assessment?.status === 'unavailable' ? () => reviewDonationPhoto(donation.id) : undefined} retrying={reviewingDonationId === donation.id} />
 
-                  {donation.delivery_photo && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 p-3"><p className="mb-2 text-sm font-semibold text-green-900">Your donation was delivered</p><img src={donation.delivery_photo} alt={`Delivery confirmation for ${donation.title}`} className="h-44 w-full rounded-lg object-cover" /><p className="mt-2 text-xs text-green-800">Photo shared by the NGO as delivery confirmation.</p></div>}
+                  {donation.delivery_photo && <div className="mb-4"><DeliveryProof imageUrl={donation.delivery_photo} completedAt={donation.updated_at} audience="donor" /></div>}
                   {donation.status === 'delivered' && <div className="mb-4 rounded-xl bg-emerald-50 px-4 py-3"><p className="text-sm font-bold text-emerald-900">Delivery complete</p><p className="mt-1 text-xs text-emerald-800">Completed {new Date(donation.updated_at).toLocaleString()}</p><p className="mt-2 text-xs leading-5 text-emerald-800">This offer is saved in your delivery history for transparency.</p></div>}
 
                   <div className="space-y-2 text-sm">

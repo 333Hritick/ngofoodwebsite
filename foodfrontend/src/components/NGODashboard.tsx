@@ -8,6 +8,7 @@ import OtpModal from "./OtpModal";
 import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 import ProfileSettings from './ProfileSettings';
+import DeliveryProof from './DeliveryProof';
 
 type DonationStatus = "available" | "claimed" | "picked_up" | "delivered";
 
@@ -494,7 +495,7 @@ const loadAvailableDonations = async () => {
                 )}
               </div>
 
-              {pickup.delivery_photo && <div className="mt-4"><p className="mb-2 text-sm font-semibold text-gray-700">Delivery confirmation photo</p><img src={pickup.delivery_photo} alt="Photo confirming food delivery" className="h-44 w-full rounded-lg object-cover" /></div>}
+              {pickup.delivery_photo && <div className="mt-5"><DeliveryProof imageUrl={pickup.delivery_photo} completedAt={pickup.donation?.updated_at} audience="ngo" /></div>}
             </div>
           ))}
         </div>
