@@ -9,6 +9,7 @@ import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 import ProfileSettings from './ProfileSettings';
 import DeliveryProof from './DeliveryProof';
+import PickupFeedback from './PickupFeedback';
 
 type DonationStatus = "available" | "claimed" | "picked_up" | "delivered";
 
@@ -496,6 +497,7 @@ const loadAvailableDonations = async () => {
               </div>
 
               {pickup.delivery_photo && <div className="mt-5"><DeliveryProof imageUrl={pickup.delivery_photo} completedAt={pickup.donation?.updated_at} audience="ngo" /></div>}
+              {pickup.donation?.status === 'delivered' && <PickupFeedback pickupId={pickup.id} />}
             </div>
           ))}
         </div>

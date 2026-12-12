@@ -7,9 +7,11 @@ import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 import ProfileSettings from './ProfileSettings';
 import DeliveryProof from './DeliveryProof';
+import PickupFeedback from './PickupFeedback';
 
 interface FoodDonation {
   id: number;
+  pickup_id?: number | null;
   donor: number;
   donor_email: string;
   donor_name: string;
@@ -472,6 +474,7 @@ export default function DonorDashboard() {
 
                   {donation.delivery_photo && <div className="mb-4"><DeliveryProof imageUrl={donation.delivery_photo} completedAt={donation.updated_at} audience="donor" /></div>}
                   {donation.status === 'delivered' && <div className="mb-4 rounded-xl bg-emerald-50 px-4 py-3"><p className="text-sm font-bold text-emerald-900">Delivery complete</p><p className="mt-1 text-xs text-emerald-800">Completed {new Date(donation.updated_at).toLocaleString()}</p><p className="mt-2 text-xs leading-5 text-emerald-800">This offer is saved in your delivery history for transparency.</p></div>}
+                  {donation.status === 'delivered' && donation.pickup_id && <PickupFeedback pickupId={donation.pickup_id} />}
 
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2 text-gray-600">
