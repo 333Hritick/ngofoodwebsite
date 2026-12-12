@@ -4,7 +4,6 @@ import api from '../lib/api';
 import { Eye, TrendingUp, CheckCircle2, Clock3, PackageCheck, SearchCheck } from 'lucide-react';
 import TrackingModal from './TrackingModal';
 import UpdateStatusModal from './UpdateStatusModal';
-import OtpModal from "./OtpModal";
 import DashboardInsights from './DashboardInsights';
 import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 import ProfileSettings from './ProfileSettings';
@@ -72,7 +71,6 @@ export default function NGODashboard() {
   const [activeTab, setActiveTab] = useState<'available' | 'in-progress' | 'history'>('available');
   const [selectedDonation, setSelectedDonation] = useState<number | null>(null);
   const [selectedPickup, setSelectedPickup] = useState<number | null>(null);
-  const [otpDonationId, setOtpDonationId] = useState<number | null>(null);
   const [ngoLocation, setNgoLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [radiusKm, setRadiusKm] = useState('any');
   const [locating, setLocating] = useState(false);
@@ -475,7 +473,7 @@ const loadAvailableDonations = async () => {
 
               {activeTab === 'in-progress' && <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
                 <label htmlFor={`volunteer-${pickup.id}`} className="block text-sm font-semibold text-blue-950">Pickup volunteer</label>
-                <p className="mb-2 mt-1 text-xs text-blue-800">Assign an approved volunteer to coordinate this collection.</p>
+                <p className="mb-2 mt-1 text-xs text-blue-800">Assign an approved volunteer. Only that volunteer can enter the donor’s pickup code after arriving.</p>
                 <select id={`volunteer-${pickup.id}`} disabled={assigningPickupId === pickup.id} value={pickup.assigned_volunteer?.id || ''} onChange={(e) => void assignVolunteer(pickup.id, e.target.value)} className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm">
                   <option value="">No volunteer assigned</option>
                   {volunteers.map((volunteer) => <option key={volunteer.id} value={volunteer.id}>{volunteer.name}{volunteer.city ? ` · ${volunteer.city}` : ''}</option>)}
@@ -496,15 +494,6 @@ const loadAvailableDonations = async () => {
                   <Eye size={16} />
                   Track
                 </button>
-
-                {pickup.donation?.status === "claimed" && (
-                  <button
-                    onClick={() => setOtpDonationId(pickup.donation.id)}
-                    className="bg-purple-600 hover:bg-purple-700 text-white px-3 py-2 rounded w-full sm:w-auto"
-                  >
-                    Verify OTP
-                  </button>
-                )}
 
                 {pickup.donation?.status === "picked_up" && (
                   <button
@@ -545,12 +534,5 @@ const loadAvailableDonations = async () => {
       />
     )}
 
-    {otpDonationId !== null && (
-      <OtpModal
-        donationId={otpDonationId}
-        onClose={() => setOtpDonationId(null)}
-        onSuccess={() => loadData()}
-      />
-    )}
   </div>
 );}
