@@ -38,7 +38,8 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
 
         base_queryset = FoodDonation.objects.select_related(
             "donor",
-            "donor__profile"
+            "donor__profile",
+            "pickup",
         ).order_by('-id')  # 🔥 latest first
 
         # ✅ Donor view (ONLY their donations)
@@ -72,7 +73,7 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
         if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
             return Response({'error': 'Location coordinates are outside the valid range.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        donations = FoodDonation.objects.select_related('donor', 'donor__profile').filter(
+        donations = FoodDonation.objects.select_related('donor', 'donor__profile', 'pickup').filter(
             status='available', expiry_time__gt=timezone.now()
         ).order_by('-id')
         serializer = self.get_serializer(
@@ -182,7 +183,8 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
     def available(self, request):
         donations = FoodDonation.objects.select_related(
             "donor",
-            "donor__profile"
+            "donor__profile",
+            "pickup",
         ).filter(status='available').order_by('-id')
 
         serializer = self.get_serializer(donations, many=True)
@@ -195,7 +197,7 @@ class NGODonationListView(ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return FoodDonation.objects.all().order_by('-id')
+        return FoodDonation.objects.select_related('pickup').all().order_by('-id')
 
     def get_serializer_context(self):
         context = super().get_serializer_context()

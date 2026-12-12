@@ -156,6 +156,26 @@ class TrackingUpdate(models.Model):
         ordering = ['created_at']
 
 
+class PickupFeedback(models.Model):
+    RECIPIENT_TYPES = [
+        ('donor', 'Donor'), ('ngo', 'NGO'), ('volunteer', 'Volunteer'),
+    ]
+    pickup = models.ForeignKey(Pickup, on_delete=models.CASCADE, related_name='feedback')
+    author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='authored_pickup_feedback')
+    recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='received_pickup_feedback')
+    recipient_type = models.CharField(max_length=12, choices=RECIPIENT_TYPES)
+    rating = models.PositiveSmallIntegerField()
+    comment = models.CharField(max_length=1000, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['pickup', 'author', 'recipient'], name='unique_pickup_feedback_by_author'),
+            models.CheckConstraint(condition=models.Q(rating__gte=1, rating__lte=5), name='pickup_feedback_rating_1_to_5'),
+        ]
+
+
 # ==============================
 # NGO PROFILE
 # ==============================

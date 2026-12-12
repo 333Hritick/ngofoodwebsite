@@ -10,6 +10,7 @@ from api.views import (
 )
 from api.views.pickups import VerifyDonationOTPView, AvailableVolunteersView
 from api.views.volunteer import VolunteerAssignmentsView, VolunteerAssignmentStatusView
+from api.views.feedback import PickupFeedbackView
 from api.views.ngo_preferences import NGOPreferencesView
 from api.views.admin import AdminLoginView, UpdateVolunteerStatus, RemoveVolunteer, reject_ngo
 from api.admin import AIVerifyNGOView
@@ -41,6 +42,7 @@ urlpatterns = [
     path('volunteers/available/', AvailableVolunteersView.as_view(), name='available_volunteers'),
     path('volunteer/assignments/', VolunteerAssignmentsView.as_view(), name='volunteer_assignments'),
     path('volunteer/assignments/<int:pickup_id>/status/', VolunteerAssignmentStatusView.as_view(), name='volunteer_assignment_status'),
+    path('pickups/<int:pickup_id>/feedback/', PickupFeedbackView.as_view(), name='pickup_feedback'),
     path('ngo/preferences/', NGOPreferencesView.as_view(), name='ngo_preferences'),
     
     # Tracking endpoints

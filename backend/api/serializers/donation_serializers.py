@@ -19,6 +19,7 @@ class DurableImageField(serializers.FileField):
 
 
 class FoodDonationSerializer(serializers.ModelSerializer):
+    pickup_id = serializers.SerializerMethodField()
     donor_name = serializers.SerializerMethodField()
     donor_email = serializers.SerializerMethodField()
     donor_phone = serializers.SerializerMethodField()
@@ -112,6 +113,12 @@ class FoodDonationSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         try:
             return media_url(obj.pickup.delivery_photo, request)
+        except Exception:
+            return None
+
+    def get_pickup_id(self, obj):
+        try:
+            return obj.pickup.id
         except Exception:
             return None
 
