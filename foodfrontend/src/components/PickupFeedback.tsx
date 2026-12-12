@@ -42,7 +42,7 @@ export default function PickupFeedback({ pickupId }: { pickupId: number }) {
   };
 
   if (loading && !data) return <div className="mt-4 rounded-xl border bg-white p-4 text-sm text-slate-500">Loading delivery feedback…</div>;
-  if (!data?.ready) return null;
+  if (!data?.ready) return error ? <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p> : null;
   return <section className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 sm:p-5">
     <div className="flex items-start gap-3"><span className="rounded-xl bg-white p-2 text-indigo-700"><MessageSquareText size={19} /></span><div><h3 className="font-bold text-slate-900">Delivery feedback</h3><p className="mt-0.5 text-xs leading-5 text-slate-600">Share a rating with the people involved in this handoff.</p></div></div>
     {data.pending_targets.length > 0 && <form onSubmit={(e) => void submit(e)} className="mt-4 rounded-xl border border-indigo-100 bg-white p-4">

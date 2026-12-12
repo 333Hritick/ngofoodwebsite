@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
 import ProfileSettings from './ProfileSettings';
+import PickupFeedback from './PickupFeedback';
 
 type AssignmentState = 'pending' | 'accepted' | 'declined' | 'en_route' | 'arrived' | 'collected' | 'completed';
 interface Donation {
@@ -88,7 +89,7 @@ export default function VolunteerDashboard() {
           </div></article>; })}
       </div>}
       <h2 className="mb-4 text-xl font-bold">Assignment history</h2>
-      {history.length === 0 ? <p className="rounded-xl bg-white p-5 text-sm text-slate-500">Completed and declined assignments will be kept here.</p> : <div className="space-y-3">{history.map((a) => <article key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4"><div><p className="font-bold">{a.donation.title}</p><p className="text-sm text-slate-500">{a.ngo_name} · {new Date(a.claimed_at).toLocaleDateString()}</p></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${a.donation.status === 'delivered' ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-700'}`}>{a.donation.status === 'delivered' ? 'Delivered' : 'Declined'}</span></article>)}</div>}
+      {history.length === 0 ? <p className="rounded-xl bg-white p-5 text-sm text-slate-500">Completed and declined assignments will be kept here.</p> : <div className="space-y-3">{history.map((a) => <article key={a.id} className="rounded-xl border bg-white p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-bold">{a.donation.title}</p><p className="text-sm text-slate-500">{a.ngo_name} · {new Date(a.claimed_at).toLocaleDateString()}</p></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${a.donation.status === 'delivered' ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-700'}`}>{a.donation.status === 'delivered' ? 'Delivered' : 'Declined'}</span></div>{a.donation.status === 'delivered' && <PickupFeedback pickupId={a.id} />}</article>)}</div>}
     </div>
   </main>;
 }
