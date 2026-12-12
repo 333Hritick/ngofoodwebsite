@@ -51,7 +51,7 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
         elif user.role and user.role.lower() == 'ngo':
             print("NGO MATCH")
             return base_queryset.filter(
-                Q(status='available') | Q(pickup__ngo=user)
+                Q(status='available', expiry_time__gt=timezone.now()) | Q(pickup__ngo=user)
             ).distinct()
 
         # ✅ Admin view (all data)
@@ -152,6 +152,37 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
         donation.save(update_fields=['image_assessment', 'updated_at'])
         return Response(self.get_serializer(donation).data)
 
+    @action(detail=True, methods=['post'], permission_classes=[IsDonor], url_path='reschedule-window')
+    def reschedule_window(self, request, pk=None):
+        donation = self.get_object()
+        if donation.status != 'available' or not hasattr(donation, 'pickup') or donation.pickup.resolution_status not in {'released', 'no_show'}:
+            return Response({'error': 'Only a released or missed pickup can be rescheduled.'}, status=status.HTTP_409_CONFLICT)
+        start = request.data.get('pickup_window_start')
+        end = request.data.get('pickup_window_end')
+        from rest_framework.fields import DateTimeField
+        try:
+            start = DateTimeField().to_internal_value(start)
+            end = DateTimeField().to_internal_value(end)
+        except Exception:
+            return Response({'error': 'Provide a valid pickup window start and end.'}, status=status.HTTP_400_BAD_REQUEST)
+        now = timezone.now()
+        if start <= now or end <= start:
+            return Response({'error': 'Choose a future pickup window with an end after its start.'}, status=status.HTTP_400_BAD_REQUEST)
+        if end > donation.expiry_time:
+            return Response({'error': 'The new pickup window must end before the best-before time.'}, status=status.HTTP_400_BAD_REQUEST)
+        if donation.prepared_at and start < donation.prepared_at:
+            return Response({'error': 'Pickup cannot begin before the food is prepared or packaged.'}, status=status.HTTP_400_BAD_REQUEST)
+        donation.pickup_window_start = start
+        donation.pickup_window_end = end
+        donation.save(update_fields=['pickup_window_start', 'pickup_window_end', 'updated_at'])
+        from api.models import TrackingUpdate
+        TrackingUpdate.objects.create(
+            pickup=donation.pickup, status='offer_rescheduled',
+            message=f'Donor confirmed the offer is still available and rescheduled pickup to {timezone.localtime(start).strftime("%b %d %I:%M %p")}–{timezone.localtime(end).strftime("%I:%M %p %Z")}.',
+            created_by=request.user,
+        )
+        return Response(self.get_serializer(donation).data)
+
     # ✅ Prevent delete after claim
     def destroy(self, request, *args, **kwargs):
      instance = self.get_object()
@@ -185,7 +216,7 @@ class FoodDonationViewSet(viewsets.ModelViewSet):
             "donor",
             "donor__profile",
             "pickup",
-        ).filter(status='available').order_by('-id')
+        ).filter(status='available', expiry_time__gt=timezone.now()).order_by('-id')
 
         serializer = self.get_serializer(donations, many=True)
         return Response(serializer.data)

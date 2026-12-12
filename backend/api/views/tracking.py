@@ -177,7 +177,9 @@ class UpdateStatusView(APIView):
             pickup.donation.save(update_fields=['status', 'updated_at'])
             if new_status == 'delivered' and pickup.assigned_volunteer_id:
                 pickup.volunteer_assignment_status = 'completed'
-                pickup.save(update_fields=['volunteer_assignment_status'])
+            if new_status == 'delivered':
+                pickup.resolution_status = 'completed'
+                pickup.save(update_fields=['volunteer_assignment_status', 'resolution_status'])
         except Exception:
             logger.exception('Failed saving delivery proof/status for pickup %s', pickup.pk)
             raise

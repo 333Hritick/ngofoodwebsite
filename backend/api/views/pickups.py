@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.decorators import action
 from django.db import transaction
+from django.utils import timezone
 
 from api.models import Pickup, FoodDonation, TrackingUpdate, VolunteerProfile
 from api.serializers import PickupSerializer
@@ -141,6 +142,22 @@ class ClaimDonationView(APIView):
                 status=400
             )
 
+        if donation.expiry_time <= timezone.now():
+            donation.status = 'expired'
+            donation.save(update_fields=['status', 'updated_at'])
+            return Response({'error': 'This offer has passed its best-before time.'}, status=400)
+        try:
+            existing_pickup = donation.pickup
+        except Pickup.DoesNotExist:
+            existing_pickup = None
+        if existing_pickup and existing_pickup.resolution_status == 'scheduled':
+            return Response({'error': 'This offer already has an active pickup.'}, status=409)
+        if not donation.pickup_window_start or not donation.pickup_window_end:
+            # Legacy offers created before scheduling was added remain claimable.
+            donation.pickup_window_start = timezone.now()
+            donation.pickup_window_end = donation.expiry_time
+            donation.save(update_fields=['pickup_window_start', 'pickup_window_end', 'updated_at'])
+
         # Keep the code server-side and expose it only to the donor in their dashboard.
         otp = generate_pickup_otp()
         donation.otp_code = otp
@@ -149,10 +166,19 @@ class ClaimDonationView(APIView):
         donation.save()
 
         # ✅ Create Pickup
-        pickup = Pickup.objects.create(
-            donation=donation,
-            ngo=request.user
-        )
+        pickup = existing_pickup
+        if pickup:
+            pickup.ngo = request.user
+            pickup.assigned_volunteer = None
+            pickup.volunteer_assignment_status = 'pending'
+            pickup.resolution_status = 'scheduled'
+            pickup.resolution_reason = ''
+            pickup.claimed_at = timezone.now()
+            pickup.reminder_24h_sent = False
+            pickup.reminder_1h_sent = False
+            pickup.save()
+        else:
+            pickup = Pickup.objects.create(donation=donation, ngo=request.user)
 
         # ✅ Tracking
         ngo_profile = getattr(request.user, "profile", None)
@@ -177,6 +203,75 @@ class ClaimDonationView(APIView):
         )
 
         return Response(serializer.data, status=201)
+
+
+class ResolvePickupView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, pickup_id):
+        try:
+            pickup = Pickup.objects.select_for_update().select_related('donation').get(pk=pickup_id)
+        except Pickup.DoesNotExist:
+            return Response({'error': 'Pickup not found.'}, status=404)
+        donation = pickup.donation
+        if donation.status != 'claimed' or pickup.resolution_status != 'scheduled':
+            return Response({'error': 'Only an active, uncollected pickup can be cancelled or reported.'}, status=409)
+
+        outcome = request.data.get('outcome')
+        reason = str(request.data.get('reason', '')).strip()
+        if outcome not in {'cancelled', 'no_show'}:
+            return Response({'error': 'Choose cancelled or no_show.'}, status=400)
+        if len(reason) < 10 or len(reason) > 500:
+            return Response({'error': 'Add a reason between 10 and 500 characters.'}, status=400)
+
+        is_donor = request.user.role == 'donor' and donation.donor_id == request.user.id
+        is_ngo = request.user.role == 'ngo' and pickup.ngo_id == request.user.id
+        profile = getattr(request.user, 'volunteer_profile', None)
+        is_volunteer = bool(request.user.role == 'volunteer' and profile and profile.volunteer_status == 'approved' and pickup.assigned_volunteer_id == profile.id)
+        if outcome == 'cancelled' and not (is_donor or is_ngo):
+            return Response({'error': 'Only the donor or claiming NGO can cancel this pickup.'}, status=403)
+        if outcome == 'no_show' and not (is_ngo or is_volunteer):
+            return Response({'error': 'Only the claiming NGO or assigned volunteer can report a missed pickup.'}, status=403)
+        if outcome == 'no_show' and is_volunteer and pickup.volunteer_assignment_status not in {'en_route', 'arrived'}:
+            return Response({'error': 'Accept the assignment and update your route before reporting a missed pickup.'}, status=403)
+        if outcome == 'no_show' and donation.pickup_window_end and timezone.now() < donation.pickup_window_end:
+            return Response({'error': 'A missed pickup can be reported after the pickup window ends.'}, status=400)
+        assigned_volunteer_email = pickup.assigned_volunteer.user.email if pickup.assigned_volunteer_id else None
+
+        if is_donor and outcome == 'cancelled':
+            donation.status = 'cancelled'
+            pickup.resolution_status = 'cancelled'
+            pickup.volunteer_assignment_status = 'cancelled'
+            event_status = 'donation_cancelled'
+            event_message = 'Donor cancelled the donation and pickup.'
+        else:
+            donation.status = 'available' if donation.expiry_time > timezone.now() else 'expired'
+            pickup.resolution_status = 'released' if outcome == 'cancelled' and donation.status == 'available' else outcome if donation.status == 'available' else 'expired'
+            pickup.volunteer_assignment_status = 'released' if outcome == 'cancelled' and donation.status == 'available' else 'missed' if outcome == 'no_show' and donation.status == 'available' else 'expired'
+            event_status = 'pickup_released' if outcome == 'cancelled' else 'pickup_no_show'
+            event_message = 'Pickup released by the NGO.' if outcome == 'cancelled' else 'Missed pickup reported.'
+        donation.otp_code = None
+        donation.otp_verified = False
+        donation.save(update_fields=['status', 'otp_code', 'otp_verified', 'updated_at'])
+        pickup.resolution_reason = reason
+        pickup.save(update_fields=['resolution_status', 'resolution_reason', 'volunteer_assignment_status'])
+        TrackingUpdate.objects.create(
+            pickup=pickup, status=event_status,
+            message=f'{event_message} Reason: {reason}', created_by=request.user,
+        )
+        from django.conf import settings
+        from django.core.mail import send_mail
+        recipients = {donation.donor.email, pickup.ngo.email}
+        if assigned_volunteer_email:
+            recipients.add(assigned_volunteer_email)
+        if settings.EMAIL_HOST and settings.DEFAULT_FROM_EMAIL:
+            send_mail(
+                f'Pickup update: {donation.title}',
+                f'{event_message}\nReason: {reason}\nCurrent offer status: {donation.status}.',
+                settings.DEFAULT_FROM_EMAIL, sorted(recipients), fail_silently=True,
+            )
+        return Response(PickupSerializer(pickup, context={'request': request}).data)
 
 
 # =========================
@@ -207,6 +302,19 @@ class VerifyDonationOTPView(APIView):
             )
 
         pickup = donation.pickup
+        if donation.expiry_time <= timezone.now():
+            donation.status = 'expired'
+            donation.otp_code = None
+            donation.save(update_fields=['status', 'otp_code', 'updated_at'])
+            pickup.resolution_status = 'expired'
+            pickup.resolution_reason = 'The food passed its best-before time before collection.'
+            if pickup.assigned_volunteer_id:
+                pickup.volunteer_assignment_status = 'expired'
+            pickup.save(update_fields=['resolution_status', 'resolution_reason', 'volunteer_assignment_status'])
+            TrackingUpdate.objects.create(pickup=pickup, status='pickup_expired', message='Pickup closed because the food passed its best-before time.', created_by=None)
+            return Response({'error': 'The offer has passed its best-before time and is closed.'}, status=410)
+        if donation.pickup_window_start and timezone.now() < donation.pickup_window_start:
+            return Response({'error': 'Pickup code verification is available from the start of the pickup window.'}, status=409)
         is_ngo = request.user.role == 'ngo' and pickup.ngo_id == request.user.id
         volunteer_profile = getattr(request.user, 'volunteer_profile', None)
         is_assigned_volunteer = bool(

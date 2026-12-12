@@ -20,6 +20,7 @@ class DurableImageField(serializers.FileField):
 
 class FoodDonationSerializer(serializers.ModelSerializer):
     pickup_id = serializers.SerializerMethodField()
+    pickup_resolution_status = serializers.SerializerMethodField()
     donor_name = serializers.SerializerMethodField()
     donor_email = serializers.SerializerMethodField()
     donor_phone = serializers.SerializerMethodField()
@@ -42,9 +43,13 @@ class FoodDonationSerializer(serializers.ModelSerializer):
         storage_condition = attrs.get('storage_condition', getattr(self.instance, 'storage_condition', 'unknown'))
         allergen_info = attrs.get('allergen_info', getattr(self.instance, 'allergen_info', ''))
         handling_confirmed = attrs.get('handling_confirmed', getattr(self.instance, 'handling_confirmed', False))
+        pickup_window_start = attrs.get('pickup_window_start', getattr(self.instance, 'pickup_window_start', None))
+        pickup_window_end = attrs.get('pickup_window_end', getattr(self.instance, 'pickup_window_end', None))
         errors = {}
 
         if self.instance is None:
+            if pickup_window_start is None or pickup_window_end is None:
+                errors['pickup_window_start'] = 'Choose a pickup window start and end time.'
             if prepared_at is None:
                 errors['prepared_at'] = 'Enter when the food was prepared or packaged.'
             if storage_condition == 'unknown':
@@ -58,6 +63,17 @@ class FoodDonationSerializer(serializers.ModelSerializer):
             errors['prepared_at'] = 'Preparation time cannot be in the future.'
         if prepared_at and expiry_time and prepared_at >= expiry_time:
             errors['prepared_at'] = 'Preparation time must be earlier than the best-before time.'
+        if (pickup_window_start is None) != (pickup_window_end is None):
+            errors['pickup_window_start'] = 'Pickup window start and end must both be provided.'
+        if pickup_window_start and pickup_window_end:
+            if pickup_window_end <= pickup_window_start:
+                errors['pickup_window_end'] = 'Pickup window end must be after its start.'
+            if pickup_window_start <= timezone.now():
+                errors['pickup_window_start'] = 'Pickup window must start in the future.'
+            if expiry_time and pickup_window_end > expiry_time:
+                errors['pickup_window_end'] = 'Pickup window must end before the food best-before time.'
+            if prepared_at and pickup_window_start < prepared_at:
+                errors['pickup_window_start'] = 'Pickup cannot begin before the food is prepared or packaged.'
 
         latitude = attrs.get('pickup_latitude', getattr(self.instance, 'pickup_latitude', None))
         longitude = attrs.get('pickup_longitude', getattr(self.instance, 'pickup_longitude', None))
@@ -119,6 +135,12 @@ class FoodDonationSerializer(serializers.ModelSerializer):
     def get_pickup_id(self, obj):
         try:
             return obj.pickup.id
+        except Exception:
+            return None
+
+    def get_pickup_resolution_status(self, obj):
+        try:
+            return obj.pickup.resolution_status
         except Exception:
             return None
 

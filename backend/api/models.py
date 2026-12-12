@@ -89,6 +89,8 @@ class FoodDonation(models.Model):
         ('claimed', 'Claimed'),
         ('picked_up', 'Picked Up'),
         ('delivered', 'Delivered'),
+        ('cancelled', 'Cancelled'),
+        ('expired', 'Expired'),
     ]
 
     donor = models.ForeignKey(User, on_delete=models.CASCADE, related_name='donations')
@@ -98,6 +100,8 @@ class FoodDonation(models.Model):
     quantity = models.CharField(max_length=100)
     food_type = models.CharField(max_length=20, choices=FOOD_TYPE_CHOICES, default='cooked')
     expiry_time = models.DateTimeField()
+    pickup_window_start = models.DateTimeField(blank=True, null=True)
+    pickup_window_end = models.DateTimeField(blank=True, null=True)
     prepared_at = models.DateTimeField(blank=True, null=True)
     storage_condition = models.CharField(max_length=20, choices=STORAGE_CONDITION_CHOICES, default='unknown')
     allergen_info = models.TextField(blank=True)
@@ -131,6 +135,12 @@ class Pickup(models.Model):
     VOLUNTEER_ASSIGNMENT_CHOICES = [
         ('pending', 'Awaiting response'), ('accepted', 'Accepted'), ('declined', 'Declined'),
         ('en_route', 'En route'), ('arrived', 'Arrived'), ('collected', 'Collected'), ('completed', 'Completed'),
+        ('released', 'Released'), ('missed', 'Missed pickup'), ('cancelled', 'Cancelled'), ('expired', 'Expired'),
+    ]
+    RESOLUTION_CHOICES = [
+        ('scheduled', 'Scheduled'), ('released', 'Released for reassignment'),
+        ('cancelled', 'Cancelled by donor'), ('no_show', 'Missed pickup'),
+        ('expired', 'Expired'), ('completed', 'Completed'),
     ]
     donation = models.OneToOneField(FoodDonation, on_delete=models.CASCADE, related_name='pickup')
     ngo = models.ForeignKey(User, on_delete=models.CASCADE, related_name='pickups')
@@ -139,6 +149,10 @@ class Pickup(models.Model):
         'api.VolunteerProfile', on_delete=models.SET_NULL, blank=True, null=True, related_name='pickups'
     )
     volunteer_assignment_status = models.CharField(max_length=12, choices=VOLUNTEER_ASSIGNMENT_CHOICES, default='pending')
+    resolution_status = models.CharField(max_length=12, choices=RESOLUTION_CHOICES, default='scheduled')
+    resolution_reason = models.CharField(max_length=500, blank=True)
+    reminder_24h_sent = models.BooleanField(default=False)
+    reminder_1h_sent = models.BooleanField(default=False)
     claimed_at = models.DateTimeField(auto_now_add=True)
 
 
