@@ -176,9 +176,11 @@ class VolunteerRegisterView(APIView):
     authentication_classes = []
 
     def post(self, request):
+        import os
         from django.contrib.auth.password_validation import validate_password
         from django.core.exceptions import ValidationError
         from django.db import IntegrityError, transaction
+        from api.services.media_storage import MediaStorageError, upload_document
 
         email = str(request.data.get('email', '')).strip().lower()
         name = str(request.data.get('name', '')).strip()
@@ -191,6 +193,19 @@ class VolunteerRegisterView(APIView):
             validate_password(password)
         except ValidationError as exc:
             return Response({'error': ' '.join(exc.messages)}, status=400)
+
+        id_proof = request.FILES.get('id_proof')
+        proof_url = None
+        if id_proof:
+            allowed_types = {'image/jpeg', 'image/png', 'application/pdf'}
+            if id_proof.content_type not in allowed_types or id_proof.size > 5 * 1024 * 1024:
+                return Response({'error': 'Upload a JPG, PNG, or PDF ID proof up to 5 MB.'}, status=400)
+            try:
+                proof_url = upload_document(id_proof, 'ngofoodwebsite/volunteer_ids')
+            except MediaStorageError as exc:
+                return Response({'error': str(exc)}, status=502)
+            if not proof_url and (os.getenv('RENDER_SERVICE_ID') or os.getenv('RENDER')):
+                return Response({'error': 'ID proof storage is not configured on the server. Set CLOUDINARY_URL, redeploy, then submit again.'}, status=503)
 
         try:
           with transaction.atomic():
@@ -212,8 +227,10 @@ class VolunteerRegisterView(APIView):
             volunteer_profile.city = request.data.get("city")
             volunteer_profile.availability = request.data.get("availability")
 
-            if request.FILES.get("id_proof"):
-                volunteer_profile.id_proof = request.FILES.get("id_proof")
+            if proof_url:
+                volunteer_profile.id_proof = proof_url
+            elif id_proof:
+                volunteer_profile.id_proof = id_proof
 
             volunteer_profile.save()
 

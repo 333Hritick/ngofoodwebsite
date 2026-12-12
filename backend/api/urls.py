@@ -11,7 +11,7 @@ from api.views import (
 from api.views.pickups import VerifyDonationOTPView, AvailableVolunteersView
 from api.views.volunteer import VolunteerAssignmentsView, VolunteerAssignmentStatusView
 from api.views.ngo_preferences import NGOPreferencesView
-from api.views.admin import AdminLoginView, UpdateVolunteerStatus, reject_ngo
+from api.views.admin import AdminLoginView, UpdateVolunteerStatus, RemoveVolunteer, reject_ngo
 from api.admin import AIVerifyNGOView
 from api.views.admin import AdminPickupsView, AdminAuditLogView, AdminProfileChangeRequestsView
 from api.views.admin import get_pending_ngos, approve_ngo   
@@ -62,6 +62,7 @@ urlpatterns = [
     path('admin-api/volunteers/', AdminVolunteerRequests.as_view()),
     path('volunteer/register/', VolunteerRegisterView.as_view(), name='volunteer_register'),
     path("admin-api/volunteers/<int:id>/status/",UpdateVolunteerStatus.as_view()),
+    path("admin-api/volunteers/<int:id>/", RemoveVolunteer.as_view(), name='remove_volunteer'),
 
     # Include router URLs
     path('', include(router.urls)),

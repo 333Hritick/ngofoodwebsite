@@ -17,6 +17,7 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework import status
 from django.db import transaction
 from django.utils import timezone
+from api.services.media_storage import media_url
 
 
 # ADMIN DASHBOARD STATS
@@ -387,7 +388,7 @@ class AdminVolunteerRequests(APIView):
                 "city": volunteer.city,
                 "availability": volunteer.availability,
                 "volunteer_status": volunteer.volunteer_status,
-                "id_proof": volunteer.id_proof.url if volunteer.id_proof else None,
+                "id_proof": media_url(volunteer.id_proof, request),
             }
             for volunteer in volunteers
         ]
@@ -455,3 +456,40 @@ class UpdateVolunteerStatus(APIView):
                 {"error": "Volunteer not found"},
                 status=status.HTTP_404_NOT_FOUND
             )
+
+
+class RemoveVolunteer(APIView):
+    permission_classes = [IsAdmin]
+
+    @transaction.atomic
+    def delete(self, request, id):
+        try:
+            volunteer = VolunteerProfile.objects.select_for_update().select_related('user').get(pk=id, is_volunteer=True)
+        except VolunteerProfile.DoesNotExist:
+            return Response({'error': 'Volunteer not found in the active roster.'}, status=status.HTTP_404_NOT_FOUND)
+
+        active_pickups = Pickup.objects.select_for_update().filter(
+            assigned_volunteer=volunteer, donation__status__in=['claimed', 'picked_up']
+        )
+        from api.models import TrackingUpdate
+        for pickup in active_pickups:
+            pickup.assigned_volunteer = None
+            pickup.volunteer_assignment_status = 'pending'
+            pickup.save(update_fields=['assigned_volunteer', 'volunteer_assignment_status'])
+            TrackingUpdate.objects.create(
+                pickup=pickup, status='volunteer_removed',
+                message='Admin removed the assigned volunteer. The NGO can assign another volunteer.',
+                created_by=request.user,
+            )
+
+        volunteer.is_volunteer = False
+        volunteer.volunteer_status = 'rejected'
+        volunteer.save(update_fields=['is_volunteer', 'volunteer_status'])
+        volunteer.user.is_active = False
+        volunteer.user.save(update_fields=['is_active'])
+        AdminAuditLog.objects.create(
+            actor=request.user, actor_email=request.user.email, action='removed', target_type='Volunteer',
+            target_id=str(volunteer.id), target_label=volunteer.name or volunteer.email,
+            details='Volunteer removed from the active roster; account access disabled.',
+        )
+        return Response({'message': 'Volunteer removed from the active roster.'}, status=status.HTTP_200_OK)
