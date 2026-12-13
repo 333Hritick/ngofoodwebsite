@@ -57,6 +57,7 @@ interface Volunteer {
   phone?: string;
   city?: string;
   availability?: string;
+  is_available?: boolean;
 }
 
 export default function NGODashboard() {
@@ -202,6 +203,7 @@ const loadAvailableDonations = async () => {
     try {
       const response = await api.post(`/pickups/${pickupId}/assign-volunteer/`, { volunteer_id: volunteerId || null });
       setMyPickups((current) => current.map((pickup) => pickup.id === pickupId ? response.data : pickup));
+      await loadAvailableVolunteers();
       setAssignmentError('');
       setAssignmentErrorPickupId(null);
     } catch (error: any) {
@@ -472,15 +474,20 @@ const loadAvailableDonations = async () => {
               {pickup.donation?.pickup_window_start && pickup.donation?.pickup_window_end && <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-950"><p className="font-semibold">Scheduled pickup</p><p className="mt-1">{new Date(pickup.donation.pickup_window_start).toLocaleString()} – {new Date(pickup.donation.pickup_window_end).toLocaleTimeString()}</p></div>}
 
               {activeTab === 'in-progress' && <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
-                <label htmlFor={`volunteer-${pickup.id}`} className="block text-sm font-semibold text-blue-950">Pickup volunteer</label>
-                <p className="mb-2 mt-1 text-xs text-blue-800">Assign an approved volunteer. Only that volunteer can enter the donor’s pickup code after arriving.</p>
+                <div className="flex items-center justify-between gap-3"><label htmlFor={`volunteer-${pickup.id}`} className="block text-sm font-semibold text-blue-950">Pickup volunteer</label><button type="button" onClick={() => void loadAvailableVolunteers()} className="text-xs font-semibold text-blue-700 underline underline-offset-2">Refresh availability</button></div>
+                <p className="mb-2 mt-1 text-xs text-blue-800">Volunteers are shared across all NGOs. Each volunteer can carry one active pickup at a time; busy volunteers are disabled here. Only the assigned volunteer can enter the donor’s pickup code.</p>
                 <select id={`volunteer-${pickup.id}`} disabled={assigningPickupId === pickup.id} value={pickup.assigned_volunteer?.id || ''} onChange={(e) => void assignVolunteer(pickup.id, e.target.value)} className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm">
                   <option value="">No volunteer assigned</option>
-                  {volunteers.map((volunteer) => <option key={volunteer.id} value={volunteer.id}>{volunteer.name}{volunteer.city ? ` · ${volunteer.city}` : ''}</option>)}
+                  {volunteers.map((volunteer) => {
+                    const assignedHere = pickup.assigned_volunteer?.id === volunteer.id;
+                    const busyElsewhere = volunteer.is_available === false && !assignedHere;
+                    return <option key={volunteer.id} value={volunteer.id} disabled={busyElsewhere}>{volunteer.name}{volunteer.city ? ` · ${volunteer.city}` : ''}{assignedHere ? ' · assigned to this pickup' : busyElsewhere ? ' · busy on another pickup' : ' · available'}</option>;
+                  })}
                 </select>
                 {pickup.assigned_volunteer && <p className="mt-2 text-xs text-blue-900">{pickup.assigned_volunteer.phone || 'No phone on file'}{pickup.assigned_volunteer.availability ? ` · ${pickup.assigned_volunteer.availability}` : ''}</p>}
                 {pickup.assigned_volunteer && <p className="mt-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold capitalize text-blue-950">Volunteer progress: {(pickup.volunteer_assignment_status || 'pending').replace('_', ' ')}</p>}
-                {volunteers.length === 0 && <p className="mt-2 text-xs text-blue-800">No approved volunteers are available yet.</p>}
+                {volunteers.length === 0 && <p className="mt-2 text-xs text-blue-800">No approved volunteers are on the shared roster yet.</p>}
+                {volunteers.length > 0 && volunteers.every((volunteer) => volunteer.is_available === false || volunteer.id === pickup.assigned_volunteer?.id) && !pickup.assigned_volunteer && <p className="mt-2 text-xs text-amber-800">All approved volunteers are busy with other pickups. Keep this pickup unassigned and refresh later. If it cannot meet the pickup window, release it so the donation can be claimed again.</p>}
                 {assignmentError && assignmentErrorPickupId === pickup.id && <p role="alert" className="mt-2 text-xs text-rose-800">{assignmentError}</p>}
               </div>}
 

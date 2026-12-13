@@ -79,6 +79,8 @@ export default function AdminDashboard() {
   const [filter, setFilter] = useState("pending");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [verifyingNGOId, setVerifyingNGOId] = useState<number | null>(null);
+  const [aiVerificationError, setAIVerificationError] = useState("");
 
   const token = localStorage.getItem("adminToken");
 
@@ -210,6 +212,27 @@ export default function AdminDashboard() {
     } catch (err: any) {
       console.error(err.response?.data || err.message);
       alert("Reject failed ");
+    }
+  };
+
+  const runNGOAIReview = async (ngo: NGO) => {
+    setVerifyingNGOId(ngo.id);
+    setAIVerificationError("");
+    try {
+      const response = await axios.post(
+        "https://ngofoodwebsite.onrender.com/api/admin/ai-verify-ngo/",
+        { ngo_id: ngo.id },
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const result = response.data.ai_result;
+      const updated = { ...ngo, ai_trust_score: result.confidence, ai_verified: result.is_realistic, ai_analysis: result.reason };
+      setNgos((current) => current.map((item) => item.id === ngo.id ? updated : item));
+      setSelectedNGO(updated);
+    } catch (err: any) {
+      const message = err.response?.data?.error || "AI screening failed. Check the backend OpenAI key, available credits, and logs.";
+      setAIVerificationError(message);
+    } finally {
+      setVerifyingNGOId(null);
     }
   };
 
@@ -510,27 +533,23 @@ export default function AdminDashboard() {
                 <strong>Status:</strong> {selectedNGO.status}
               </p>
 
-              <p>
-                <strong>AI Trust Score:</strong>{" "}
-                {selectedNGO.ai_trust_score}
-              </p>
-
-              <p>
-                <strong>AI Verified:</strong>{" "}
-                {selectedNGO.ai_verified ? "Yes" : "No"}
-              </p>
-
-              <p>
-                <strong>AI Analysis:</strong>{" "}
-                {selectedNGO.ai_analysis || "No analysis available"}
-              </p>
+              <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">AI screening</p><p className="mt-1 text-lg font-bold text-slate-900">{selectedNGO.ai_trust_score}/100 plausibility score</p></div>
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${selectedNGO.ai_verified ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>{selectedNGO.ai_verified ? "Higher plausibility" : "Needs manual review"}</span>
+                </div>
+                <p className="mt-2 text-sm leading-5 text-slate-700">{selectedNGO.ai_analysis || "AI screening has not run yet. Use the button to review the organization name and registration number."}</p>
+                <p className="mt-2 text-xs leading-5 text-slate-500">This is a preliminary AI signal based on the submitted organization name and registration number. It does not prove the NGO is genuine or replace document checks.</p>
+                {aiVerificationError && <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{aiVerificationError}</p>}
+                <button type="button" onClick={() => void runNGOAIReview(selectedNGO)} disabled={verifyingNGOId === selectedNGO.id} className="mt-3 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60">{verifyingNGOId === selectedNGO.id ? "Screening…" : "Run AI screening again"}</button>
+              </div>
             </div>
 
             <div className="mt-5">
               <strong>Registration Certificate:</strong>
 
               {selectedNGO.registration_certificate ? (
-                selectedNGO.registration_certificate.endsWith(".pdf") ? (
+                /\.pdf(?:[?#]|$)/i.test(selectedNGO.registration_certificate) ? (
                   <a
                     href={certificateUrl || ""}
                     target="_blank"
@@ -540,11 +559,14 @@ export default function AdminDashboard() {
                     Open PDF Certificate
                   </a>
                 ) : (
-                  <img
-                    src={certificateUrl || ""}
-                    alt="Registration Certificate"
-                    className="mt-4 max-h-96 w-full rounded border object-contain"
-                  />
+                  <a href={certificateUrl || ""} target="_blank" rel="noopener noreferrer" className="mt-4 block rounded-xl border bg-slate-50 p-2">
+                    <img
+                      src={certificateUrl || ""}
+                      alt="NGO registration certificate. Select to open full size."
+                      className="max-h-96 w-full rounded object-contain"
+                    />
+                    <span className="mt-2 block text-xs font-semibold text-blue-700">Open full-size document ↗</span>
+                  </a>
                 )
               ) : (
                 <p className="mt-2 text-red-500">
