@@ -197,7 +197,7 @@ class NGOProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE)
     organization_name = models.CharField(max_length=200)
     ngo_registration_number = models.CharField(max_length=100)
-    registration_certificate = models.FileField(upload_to="ngo_docs/")
+    registration_certificate = models.FileField(upload_to="ngo_docs/", max_length=1000)
     is_verified = models.BooleanField(default=False)
     status = models.CharField(
         max_length=20,

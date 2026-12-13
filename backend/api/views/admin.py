@@ -293,11 +293,7 @@ def get_pending_ngos(request):
         certificate_url = None
 
         if ngo.registration_certificate:
-            print("FILE URL:", ngo.registration_certificate.url)
-
-            certificate_url = request.build_absolute_uri(
-                ngo.registration_certificate.url
-            )
+            certificate_url = media_url(ngo.registration_certificate, request)
 
         data.append({
             "id": ngo.id,

@@ -3,6 +3,11 @@ from django.contrib.auth.password_validation import validate_password
 from api.models import User, Profile, NGOProfile
 from api.services.ai_ngo_verifier import verify_ngo_ai
 from api.services.phone import normalize_phone
+from api.services.media_storage import MediaStorageError, upload_document
+import logging
+import os
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -119,6 +124,12 @@ class RegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError({
                 'organization_name': 'Organization name is required for NGO accounts.'
             })
+        if attrs.get('role') == 'ngo':
+            certificate = attrs.get('registration_certificate')
+            if not certificate:
+                raise serializers.ValidationError({'registration_certificate': 'Upload an NGO registration document.'})
+            if certificate.size > 5 * 1024 * 1024 or certificate.content_type not in {'application/pdf', 'image/jpeg', 'image/png'}:
+                raise serializers.ValidationError({'registration_certificate': 'Upload a PDF, JPG, or PNG document up to 5 MB.'})
         if attrs.get('role') == 'donor' and not attrs.get('phone', '').strip():
             raise serializers.ValidationError({
                 'phone': 'A mobile contact number is required so the NGO can coordinate the pickup.'
@@ -142,6 +153,15 @@ class RegisterSerializer(serializers.Serializer):
         ngo_registration_number = validated_data.pop('ngo_registration_number', None)
         registration_certificate = validated_data.pop('registration_certificate', None)
 
+        certificate_url = None
+        if role == 'ngo' and registration_certificate:
+            try:
+                certificate_url = upload_document(registration_certificate, 'ngofoodwebsite/ngo_docs')
+            except MediaStorageError as exc:
+                raise serializers.ValidationError({'registration_certificate': str(exc)}) from exc
+            if not certificate_url and (os.getenv('RENDER_SERVICE_ID') or os.getenv('RENDER')):
+                raise serializers.ValidationError({'registration_certificate': 'Document storage is unavailable on the server. Configure CLOUDINARY_URL and resubmit.'})
+
         #  Create user
         user = User.objects.create_user(
             username=validated_data['email'].split('@')[0],
@@ -161,18 +181,11 @@ class RegisterSerializer(serializers.Serializer):
 
         #  NGO PROFILE + AI VERIFY
         if role == "ngo":
-            certificate = self.context["request"].FILES.get(
-                "registration_certificate"
-            )
-
-            print("FILES:", self.context["request"].FILES)
-            print("CERTIFICATE:", certificate)
-
             ngo_profile = NGOProfile.objects.create(
                 user=user,
                 organization_name=organization_name,
                 ngo_registration_number=ngo_registration_number,
-                registration_certificate=certificate,
+                registration_certificate=certificate_url or registration_certificate,
             )
 
             try:
@@ -188,6 +201,8 @@ class RegisterSerializer(serializers.Serializer):
                 ngo_profile.save()
 
             except Exception as e:
-                print("AI verification failed:", e)
+                ngo_profile.ai_analysis = 'AI screening could not run during registration. An admin can retry it from the NGO review panel.'
+                ngo_profile.save(update_fields=['ai_analysis'])
+                logger.warning('Initial NGO AI screening failed for profile %s: %s', ngo_profile.pk, e)
 
         return user

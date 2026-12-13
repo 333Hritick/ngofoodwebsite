@@ -113,16 +113,19 @@ class AIVerifyNGOView(APIView):
     permission_classes = [IsAuthenticated, IsAdmin]
 
     def post(self, request):
-        from api.services.ai_ngo_verifier import verify_ngo_ai  
+        from api.services.ai_ngo_verifier import verify_ngo_ai, NGOAIUnavailable
         from api.models import NGOProfile
+        from django.shortcuts import get_object_or_404
 
         ngo_id = request.data.get("ngo_id")
-        ngo = NGOProfile.objects.get(id=ngo_id)
+        if not ngo_id:
+            return Response({'error': 'ngo_id is required.'}, status=400)
+        ngo = get_object_or_404(NGOProfile, id=ngo_id)
 
-        result = verify_ngo_ai(
-            ngo.organization_name,
-            ngo.ngo_registration_number
-        )
+        try:
+            result = verify_ngo_ai(ngo.organization_name, ngo.ngo_registration_number)
+        except NGOAIUnavailable as exc:
+            return Response({'error': str(exc)}, status=503)
         ngo.ai_trust_score = result["confidence"]
         ngo.ai_analysis = result["reason"]
         ngo.ai_verified = result["is_realistic"]

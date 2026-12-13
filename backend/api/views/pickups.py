@@ -53,13 +53,23 @@ class PickupViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsNGO], url_path='assign-volunteer')
     @transaction.atomic
     def assign_volunteer(self, request, pk=None):
-        pickup = self.get_object()
+        try:
+            # Lock this pickup so two concurrent NGO requests cannot replace
+            # each other's assignment without seeing the latest state.
+            pickup = Pickup.objects.select_for_update().select_related('donation').get(
+                pk=pk, ngo=request.user
+            )
+        except Pickup.DoesNotExist:
+            return Response({'detail': 'Pickup not found.'}, status=status.HTTP_404_NOT_FOUND)
         if pickup.donation.status not in {'claimed', 'picked_up'}:
             return Response({'error': 'Volunteers can only be assigned to pickups in progress.'}, status=status.HTTP_400_BAD_REQUEST)
+        inactive_assignment_states = {'declined', 'released', 'missed', 'cancelled', 'expired'}
         volunteer_id = request.data.get('volunteer_id')
         if not volunteer_id:
             if pickup.assigned_volunteer_id is None:
                 return Response(PickupSerializer(pickup, context={'request': request}).data)
+            if pickup.volunteer_assignment_status not in {'pending', *inactive_assignment_states}:
+                return Response({'error': 'This volunteer has already accepted or started the pickup. Ask them to decline before assigning someone else.'}, status=status.HTTP_409_CONFLICT)
             pickup.assigned_volunteer = None
             pickup.volunteer_assignment_status = 'pending'
             pickup.save(update_fields=['assigned_volunteer', 'volunteer_assignment_status'])
@@ -75,11 +85,14 @@ class PickupViewSet(viewsets.ReadOnlyModelViewSet):
                 return Response({'error': 'Choose an approved volunteer.'}, status=status.HTTP_400_BAD_REQUEST)
             if pickup.assigned_volunteer_id == volunteer.id:
                 return Response(PickupSerializer(pickup, context={'request': request}).data)
-            if Pickup.objects.filter(
+            if pickup.assigned_volunteer_id and pickup.volunteer_assignment_status not in {'pending', *inactive_assignment_states}:
+                return Response({'error': 'This volunteer has already accepted or started the pickup. Ask them to decline before assigning someone else.'}, status=status.HTTP_409_CONFLICT)
+            if Pickup.objects.select_for_update().filter(
                 assigned_volunteer=volunteer,
                 donation__status__in=['claimed', 'picked_up'],
+                volunteer_assignment_status__in=['pending', 'accepted', 'en_route', 'arrived', 'collected'],
             ).exclude(pk=pickup.pk).exists():
-                return Response({'error': 'This volunteer already has an active pickup assignment.'}, status=status.HTTP_409_CONFLICT)
+                return Response({'error': 'This volunteer is busy with another active pickup for an NGO. Choose an available volunteer or wait until that delivery is complete.'}, status=status.HTTP_409_CONFLICT)
             pickup.assigned_volunteer = volunteer
             pickup.volunteer_assignment_status = 'pending'
             pickup.save(update_fields=['assigned_volunteer', 'volunteer_assignment_status'])
@@ -99,12 +112,18 @@ class AvailableVolunteersView(APIView):
         volunteers = VolunteerProfile.objects.filter(
             is_volunteer=True, volunteer_status='approved'
         ).select_related('user').order_by('name', 'email')
+        busy_volunteer_ids = set(Pickup.objects.filter(
+            donation__status__in=['claimed', 'picked_up'],
+            volunteer_assignment_status__in=['pending', 'accepted', 'en_route', 'arrived', 'collected'],
+            assigned_volunteer__isnull=False,
+        ).values_list('assigned_volunteer_id', flat=True))
         return Response([{
             'id': volunteer.id,
             'name': volunteer.name or volunteer.email,
             'phone': volunteer.phone,
             'city': volunteer.city,
             'availability': volunteer.availability,
+            'is_available': volunteer.id not in busy_volunteer_ids,
         } for volunteer in volunteers])
 
 
@@ -321,8 +340,6 @@ class VerifyDonationOTPView(APIView):
             pickup.save(update_fields=['resolution_status', 'resolution_reason', 'volunteer_assignment_status'])
             TrackingUpdate.objects.create(pickup=pickup, status='pickup_expired', message='Pickup closed because the food passed its best-before time.', created_by=None)
             return Response({'error': 'The offer has passed its best-before time and is closed.'}, status=410)
-        if donation.pickup_window_start and timezone.now() < donation.pickup_window_start:
-            return Response({'error': 'Pickup code verification is available from the start of the pickup window.'}, status=409)
         supplied_otp = str(otp).strip()
         stored_otp = donation.otp_code or ''
         if not secrets.compare_digest(stored_otp, supplied_otp):
