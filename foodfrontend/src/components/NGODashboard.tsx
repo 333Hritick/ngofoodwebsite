@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
 import { Eye, TrendingUp, CheckCircle2, Clock3, PackageCheck, SearchCheck } from 'lucide-react';
@@ -9,6 +9,7 @@ import FoodImageReview, { type FoodImageAssessment } from './FoodImageReview';
 import ProfileSettings from './ProfileSettings';
 import DeliveryProof from './DeliveryProof';
 import PickupFeedback from './PickupFeedback';
+import { useToast } from '../contexts/ToastContext';
 
 type DonationStatus = "available" | "claimed" | "picked_up" | "delivered" | "cancelled" | "expired";
 
@@ -62,6 +63,7 @@ interface Volunteer {
 
 export default function NGODashboard() {
   const { user, signOut } = useAuth();
+  const { notify } = useToast();
 
   const [availableDonations, setAvailableDonations] = useState<FoodDonation[]>([]);
   const [myPickups, setMyPickups] = useState<Pickup[]>([]);
@@ -80,9 +82,19 @@ export default function NGODashboard() {
   const [maxMeals, setMaxMeals] = useState('');
   const [savingNeeds, setSavingNeeds] = useState(false);
   const [needsMessage, setNeedsMessage] = useState('');
+  const [releasePickupId, setReleasePickupId] = useState<number | null>(null);
+  const [releaseReason, setReleaseReason] = useState('');
+  const [releaseError, setReleaseError] = useState('');
+  const [releasingPickupId, setReleasingPickupId] = useState<number | null>(null);
+  const previousAssignmentStates = useRef<Map<number, string> | null>(null);
 
   useEffect(() => {
-    loadData();
+    void loadData();
+    const refresh = window.setInterval(() => {
+      void loadMyPickups();
+      void loadAvailableVolunteers();
+    }, 12000);
+    return () => window.clearInterval(refresh);
   }, []);
 
   const loadData = async () => {
@@ -149,7 +161,16 @@ const loadAvailableDonations = async () => {
   const loadMyPickups = async () => {
     try {
       const res = await api.get('/pickups');
-      setMyPickups(res.data.results || res.data);
+    const pickups: Pickup[] = res.data.results || res.data;
+    const previous = previousAssignmentStates.current;
+    pickups.forEach((pickup) => {
+      const state = pickup.volunteer_assignment_status || 'pending';
+      if (state === 'declined' && previous && previous.get(pickup.id) !== 'declined') {
+        notify(`${pickup.assigned_volunteer?.name || 'The assigned volunteer'} declined “${pickup.donation?.title || 'a pickup'}”. Choose another available volunteer or release the pickup.`, 'info');
+      }
+    });
+    previousAssignmentStates.current = new Map(pickups.map((pickup) => [pickup.id, pickup.volunteer_assignment_status || 'pending']));
+    setMyPickups(pickups);
     } catch (error) {
       console.error(error);
     }
@@ -215,17 +236,31 @@ const loadAvailableDonations = async () => {
     }
   };
 
-  const resolvePickup = async (pickupId: number, outcome: 'cancelled' | 'no_show') => {
+  const resolvePickup = async (pickupId: number, outcome: 'cancelled' | 'no_show', suppliedReason?: string) => {
     const message = outcome === 'no_show'
       ? 'Why was the donor unavailable or the food not ready? (At least 10 characters)'
       : 'Why are you releasing this pickup? (At least 10 characters)';
-    const reason = window.prompt(message);
+    const reason = suppliedReason ?? window.prompt(message);
     if (!reason) return;
+    if (reason.trim().length < 10 || reason.trim().length > 500) {
+      setReleaseError('Please enter a reason between 10 and 500 characters.');
+      return;
+    }
+    setReleasingPickupId(pickupId);
+    setReleaseError('');
     try {
-      await api.post(`/pickups/${pickupId}/resolve/`, { outcome, reason });
+      await api.post(`/pickups/${pickupId}/resolve/`, { outcome, reason: reason.trim() });
       await loadData();
+      setReleasePickupId(null);
+      setReleaseReason('');
+      setReleaseError('');
+      notify(outcome === 'cancelled' ? 'Pickup released. The unexpired donation is available to NGOs again.' : 'Missed pickup recorded.', 'success');
     } catch (error: any) {
-      alert(error.response?.data?.error || 'Could not update this pickup.');
+      const errorMessage = error.response?.data?.error || error.response?.data?.detail || 'Could not update this pickup.';
+      setReleaseError(errorMessage);
+      notify(errorMessage, 'error');
+    } finally {
+      setReleasingPickupId(null);
     }
   };
 
@@ -476,16 +511,18 @@ const loadAvailableDonations = async () => {
               {activeTab === 'in-progress' && <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
                 <div className="flex items-center justify-between gap-3"><label htmlFor={`volunteer-${pickup.id}`} className="block text-sm font-semibold text-blue-950">Pickup volunteer</label><button type="button" onClick={() => void loadAvailableVolunteers()} className="text-xs font-semibold text-blue-700 underline underline-offset-2">Refresh availability</button></div>
                 <p className="mb-2 mt-1 text-xs text-blue-800">Volunteers are shared across all NGOs. Each volunteer can carry one active pickup at a time; busy volunteers are disabled here. Only the assigned volunteer can enter the donor’s pickup code.</p>
-                <select id={`volunteer-${pickup.id}`} disabled={assigningPickupId === pickup.id} value={pickup.assigned_volunteer?.id || ''} onChange={(e) => void assignVolunteer(pickup.id, e.target.value)} className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm">
+                <select id={`volunteer-${pickup.id}`} disabled={assigningPickupId === pickup.id} value={pickup.volunteer_assignment_status === 'declined' ? '' : pickup.assigned_volunteer?.id || ''} onChange={(e) => void assignVolunteer(pickup.id, e.target.value)} className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm">
                   <option value="">No volunteer assigned</option>
                   {volunteers.map((volunteer) => {
                     const assignedHere = pickup.assigned_volunteer?.id === volunteer.id;
+                    const declinedHere = assignedHere && pickup.volunteer_assignment_status === 'declined';
                     const busyElsewhere = volunteer.is_available === false && !assignedHere;
-                    return <option key={volunteer.id} value={volunteer.id} disabled={busyElsewhere}>{volunteer.name}{volunteer.city ? ` · ${volunteer.city}` : ''}{assignedHere ? ' · assigned to this pickup' : busyElsewhere ? ' · busy on another pickup' : ' · available'}</option>;
+                    return <option key={volunteer.id} value={volunteer.id} disabled={busyElsewhere || declinedHere}>{volunteer.name}{volunteer.city ? ` · ${volunteer.city}` : ''}{declinedHere ? ' · declined this pickup' : assignedHere ? ' · assigned to this pickup' : busyElsewhere ? ' · busy on another pickup' : ' · available'}</option>;
                   })}
                 </select>
                 {pickup.assigned_volunteer && <p className="mt-2 text-xs text-blue-900">{pickup.assigned_volunteer.phone || 'No phone on file'}{pickup.assigned_volunteer.availability ? ` · ${pickup.assigned_volunteer.availability}` : ''}</p>}
                 {pickup.assigned_volunteer && <p className="mt-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold capitalize text-blue-950">Volunteer progress: {(pickup.volunteer_assignment_status || 'pending').replace('_', ' ')}</p>}
+                {pickup.volunteer_assignment_status === 'declined' && <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">{pickup.assigned_volunteer?.name || 'The assigned volunteer'} declined. Choose another volunteer or release this pickup.</p>}
                 {volunteers.length === 0 && <p className="mt-2 text-xs text-blue-800">No approved volunteers are on the shared roster yet.</p>}
                 {volunteers.length > 0 && volunteers.every((volunteer) => volunteer.is_available === false || volunteer.id === pickup.assigned_volunteer?.id) && !pickup.assigned_volunteer && <p className="mt-2 text-xs text-amber-800">All approved volunteers are busy with other pickups. Keep this pickup unassigned and refresh later. If it cannot meet the pickup window, release it so the donation can be claimed again.</p>}
                 {assignmentError && assignmentErrorPickupId === pickup.id && <p role="alert" className="mt-2 text-xs text-rose-800">{assignmentError}</p>}
@@ -511,9 +548,17 @@ const loadAvailableDonations = async () => {
                     Update
                   </button>
                 )}
-                {activeTab === 'in-progress' && pickup.donation?.status === 'claimed' && <button onClick={() => void resolvePickup(pickup.id, 'cancelled')} className="rounded bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-200">Release pickup</button>}
+                {activeTab === 'in-progress' && pickup.donation?.status === 'claimed' && <button onClick={() => { setReleasePickupId(pickup.id); setReleaseReason(''); setReleaseError(''); }} className="rounded bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-200">Release pickup</button>}
                 {activeTab === 'in-progress' && pickup.donation?.status === 'claimed' && pickup.donation.pickup_window_end && Date.now() >= new Date(pickup.donation.pickup_window_end).getTime() && <button onClick={() => void resolvePickup(pickup.id, 'no_show')} className="rounded border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Report missed pickup</button>}
               </div>
+
+              {releasePickupId === pickup.id && <form onSubmit={(event) => { event.preventDefault(); void resolvePickup(pickup.id, 'cancelled', releaseReason); }} className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <label htmlFor={`release-reason-${pickup.id}`} className="block text-sm font-semibold text-amber-950">Why are you releasing this pickup?</label>
+                <p className="mt-1 text-xs text-amber-900">The volunteer will be released. If the food is still safe, the donation will become available for other NGOs to claim.</p>
+                <textarea id={`release-reason-${pickup.id}`} required minLength={10} maxLength={500} value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} className="mt-3 w-full rounded-lg border border-amber-300 bg-white p-3 text-sm" rows={3} placeholder="Add at least 10 characters" />
+                {releaseError && <p role="alert" className="mt-2 text-sm text-rose-800">{releaseError}</p>}
+                <div className="mt-3 flex gap-2"><button type="submit" disabled={releasingPickupId === pickup.id || releaseReason.trim().length < 10} className="rounded-lg bg-amber-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{releasingPickupId === pickup.id ? 'Releasing…' : 'Confirm release'}</button><button type="button" onClick={() => { setReleasePickupId(null); setReleaseError(''); }} className="rounded-lg border border-amber-300 px-4 py-2 text-sm font-semibold text-amber-950">Keep pickup</button></div>
+              </form>}
 
               {pickup.delivery_photo && <div className="mt-5"><DeliveryProof imageUrl={pickup.delivery_photo} completedAt={pickup.donation?.updated_at} audience="ngo" /></div>}
               {pickup.donation?.status === 'delivered' && <PickupFeedback pickupId={pickup.id} />}
